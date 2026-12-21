@@ -256,7 +256,16 @@ function FileList({ files }: { files: string[] }) {
 }
 
 /** The app's .env settings: names of files and variables, never values. */
-function SettingsQuestion({ files, onAnswer }: { files: SettingsFile[]; onAnswer: (yes: boolean) => void }) {
+function SettingsQuestion({
+  files,
+  onAnswer,
+  opened,
+}: {
+  files: SettingsFile[];
+  onAnswer: (yes: boolean) => void;
+  /** Asked again about a copy already open: "Not now" rather than "Open without them". */
+  opened?: boolean;
+}) {
   return (
     <>
       <p className="mb-2 text-[13px]">
@@ -278,10 +287,37 @@ function SettingsQuestion({ files, onAnswer }: { files: SettingsFile[]; onAnswer
           Use them
         </button>
         <button type="button" className="btn" onClick={() => onAnswer(false)}>
-          Open without them
+          {opened ? "Not now" : "Open without them"}
         </button>
       </div>
     </>
+  );
+}
+
+/** The settings question again, for a copy already open (Vicent asked). */
+export function SettingsSheet({ project, onClose }: { project: string; onClose: () => void }) {
+  const [files, setFiles] = useState<SettingsFile[] | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    api.bridgeSettingsFiles(project).then(
+      (r) => setFiles(r.files),
+      (e: Error) => setError(e.message),
+    );
+  }, [project]);
+  const answer = (yes: boolean) =>
+    void api.bridgeSettings(project, yes).then(onClose, (e: Error) => setError(e.message));
+  return (
+    <Sheet title="The app's settings" onClose={onClose}>
+      {error ? (
+        <p role="alert" className="text-[13px]">
+          {error}
+        </p>
+      ) : files ? (
+        <SettingsQuestion files={files} onAnswer={answer} opened />
+      ) : (
+        <div className="h-24 animate-pulse" aria-busy="true" />
+      )}
+    </Sheet>
   );
 }
 
@@ -340,7 +376,9 @@ function ReviewBanner() {
           }}
         >
           <span className="block text-[13px] font-medium">Review changes from Vicent</span>
-          <span className="sub trunc block">{`${r.session_name} · ${r.files} files`}</span>
+          <span className="sub trunc block">
+            {r.files === 1 ? `${r.session_name} · 1 file` : `${r.session_name} · ${r.files} files`}
+          </span>
         </button>
         <button
           type="button"
@@ -391,7 +429,12 @@ function ReviewSheet({ project, fetch, onError }: { project: string; fetch: bool
   );
   useEffect(() => load(fetch), [load, fetch]);
 
-  const close = () => bridge.close();
+  // Nothing brought into the session: Vicent hears the review closed.
+  const brought = useRef(false);
+  const close = () => {
+    if (!brought.current) bridge.closedWithout(project);
+    bridge.close();
+  };
   const notNow = () => {
     void api.bridgeDismiss(project).catch(() => {});
     close();
@@ -401,6 +444,7 @@ function ReviewSheet({ project, fetch, onError }: { project: string; fetch: bool
     api
       .bridgeAccept(project, rv.head, start)
       .then((res) => {
+        brought.current = true;
         bridge.returned(project);
         if (live.current) setPhase({ kind: "accepted", rv, res, undone: false, busy: false });
       })
@@ -522,8 +566,12 @@ function ReviewSheet({ project, fetch, onError }: { project: string; fetch: bool
             {phase.undone
               ? `Undone: ${res.session} is back to how it was, with its later work kept.`
               : res.uncommitted
-                ? `Brought into ${res.session}, uncommitted: ${res.files} files changed in the work tree.`
-                : `Brought into ${res.session}: one commit with ${res.files} files.`}
+                ? res.files === 1
+                  ? `Brought into ${res.session}, uncommitted: 1 file changed in the work tree.`
+                  : `Brought into ${res.session}, uncommitted: ${res.files} files changed in the work tree.`
+                : res.files === 1
+                  ? `Brought into ${res.session}: one commit with 1 file.`
+                  : `Brought into ${res.session}: one commit with ${res.files} files.`}
           </p>
           <div className="flex flex-wrap gap-2">
             <button type="button" className="btn primary" onClick={() => toPreview(rv.session_name)}>
@@ -548,7 +596,9 @@ function ReviewSheet({ project, fetch, onError }: { project: string; fetch: bool
       body = (
         <>
           <p className="sub mb-3">
-            For {rv.session_name} · {rv.diff.total} files. Nothing enters the session's code before you accept.
+            {rv.diff.total === 1
+              ? `For ${rv.session_name} · 1 file. Nothing enters the session's code before you accept.`
+              : `For ${rv.session_name} · ${rv.diff.total} files. Nothing enters the session's code before you accept.`}
           </p>
           {rv.working ? (
             <p role="status" className="mb-3 flex items-start gap-2 text-[13px]">

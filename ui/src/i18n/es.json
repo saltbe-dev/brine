@@ -1373,5 +1373,10 @@
   "Given": "Dado",
   "The account Vicent uses": "La cuenta que usa Vicent",
   "{0} reached its usage limit, so Vicent stopped. When it works again is not known.": "{0} alcanzó su límite de uso, así que Vicent se detuvo. No se sabe cuándo vuelve a funcionar.",
-  "{0} reached its usage limit, so Vicent stopped. It works again {1}.": "{0} alcanzó su límite de uso, así que Vicent se detuvo. Vuelve a funcionar {1}."
+  "{0} reached its usage limit, so Vicent stopped. It works again {1}.": "{0} alcanzó su límite de uso, así que Vicent se detuvo. Vuelve a funcionar {1}.",
+  "The app's settings": "Los ajustes de la app",
+  "{0} \u00b7 1 file": "{0} · 1 archivo",
+  "Brought into {0}, uncommitted: 1 file changed in the work tree.": "Traído a {0}, sin commit: 1 archivo cambió en el árbol de trabajo.",
+  "Brought into {0}: one commit with 1 file.": "Traído a {0}: un commit con 1 archivo.",
+  "For {0} \u00b7 1 file. Nothing enters the session's code before you accept.": "Para {0} · 1 archivo. Nada entra en el código de la sesión antes de que aceptes."
 }

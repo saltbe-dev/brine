@@ -1483,6 +1483,11 @@ body {
   .diff-head:hover {
     background: rgb(var(--ink) / 0.03);
   }
+  /* Inside the row, rounded: not a square box over the rounded card. */
+  .diff-head:focus-visible {
+    outline-offset: -2px;
+    border-radius: var(--r-md);
+  }
   .diff-body {
     overflow-x: auto;
     border-top: 1px solid var(--line);

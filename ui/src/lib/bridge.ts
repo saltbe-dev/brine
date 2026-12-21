@@ -213,6 +213,26 @@ export function readConnectMessage(
   return typeof c === "string" && (VICENT_CLIS as readonly string[]).includes(c) ? c : null;
 }
 
+/** Tells Vicent the review closed and nothing was brought into the session. */
+export function reviewClosedMessage(project: string): { type: "brineReviewClosed"; project: string } {
+  return { type: "brineReviewClosed", project };
+}
+
+/**
+ * Vicent's page asks Brine to ask about the app's settings again:
+ * {type: "vicentSettings", project}, from the frame only.
+ */
+export function readSettingsMessage(
+  e: { origin: string; source: unknown; data: unknown },
+  frameOrigin: string | null,
+  frameWindow: unknown,
+): string | null {
+  if (!frameOrigin || e.origin !== frameOrigin || !frameWindow || e.source !== frameWindow) return null;
+  const d = e.data as { type?: unknown; project?: unknown } | null;
+  if (typeof d !== "object" || d === null || d.type !== "vicentSettings") return null;
+  return typeof d.project === "string" && PROJECT.test(d.project) ? d.project : null;
+}
+
 /** Tells Vicent its changes were accepted. */
 export function returnedMessage(project: string): { vicentReturned: { project: string } } {
   return { vicentReturned: { project } };
@@ -281,7 +301,7 @@ export function startText(state: string): string {
 let reviews: ReviewNote[] = [];
 /** The review sheet: which project, and whether it must ask Vicent first ("Send to Brine"). */
 let shown: { project: string; fetch: boolean } | null = null;
-let reply: ((project: string) => void) | null = null;
+let post: ((msg: object) => void) | null = null;
 const listeners = new Set<() => void>();
 let started = false;
 let wasConnected = false;
@@ -364,11 +384,16 @@ export const bridge = {
     shown = null;
     emit();
   },
-  /** How to tell Vicent's frame its changes were accepted (set by the frame's host). */
-  setReply(fn: ((project: string) => void) | null): void {
-    reply = fn;
+  /** How to tell Vicent's frame something (set by the frame's host, on its own origin). */
+  setReply(fn: ((msg: object) => void) | null): void {
+    post = fn;
   },
+  /** Vicent's changes were accepted. */
   returned(project: string): void {
-    reply?.(project);
+    post?.(returnedMessage(project));
+  },
+  /** The review closed without bringing anything (Not now, ×, Escape). */
+  closedWithout(project: string): void {
+    post?.(reviewClosedMessage(project));
   },
 };

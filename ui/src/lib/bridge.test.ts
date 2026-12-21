@@ -4,6 +4,9 @@ import { ApiError } from "./api";
 vi.stubGlobal("window", { addEventListener: () => {} });
 const {
   applyNote,
+  bridge,
+  readSettingsMessage,
+  reviewClosedMessage,
   bridgeProblem,
   limitText,
   readConnectMessage,
@@ -125,5 +128,30 @@ describe("limitText", () => {
     expect(limitText({ id: "r", state: "limit", cli: "claude", resets_at: 1797880850000 }, "en-US")).toMatch(
       /^Claude Code reached its usage limit, so Vicent stopped\. It works again .*\d:\d\d/,
     );
+  });
+});
+
+describe("the settings question and the closed review", () => {
+  const win = {};
+  const ev = (data: unknown, origin = "https://v.example") => ({ origin, source: win, data });
+  it("asks again only for the frame's own message", () => {
+    expect(readSettingsMessage(ev({ type: "vicentSettings", project: "p-1" }), "https://v.example", win)).toBe("p-1");
+    expect(
+      readSettingsMessage(ev({ type: "vicentSettings", project: "p-1" }, "https://evil"), "https://v.example", win),
+    ).toBeNull();
+    expect(
+      readSettingsMessage({ ...ev({ type: "vicentSettings", project: "p-1" }), source: {} }, "https://v.example", win),
+    ).toBeNull();
+    expect(readSettingsMessage(ev({ type: "vicentSettings", project: "../x" }), "https://v.example", win)).toBeNull();
+    expect(readSettingsMessage(ev({ type: "other", project: "p-1" }), "https://v.example", win)).toBeNull();
+  });
+  it("tells Vicent the review closed, and only that", () => {
+    const got: object[] = [];
+    bridge.setReply((m) => got.push(m));
+    bridge.closedWithout("p-1");
+    bridge.returned("p-2");
+    bridge.setReply(null);
+    expect(got).toEqual([reviewClosedMessage("p-1"), returnedMessage("p-2")]);
+    expect(reviewClosedMessage("p-1")).toEqual({ type: "brineReviewClosed", project: "p-1" });
   });
 });

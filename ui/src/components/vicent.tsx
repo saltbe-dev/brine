@@ -25,8 +25,8 @@ import {
   vicentMessage,
   type VicentStatus,
 } from "../lib/vicent";
-import { bridge, readConnectMessage, readPickRepoMessage, readSendMessage, returnedMessage } from "../lib/bridge";
-import { ProjectBar } from "./bridge";
+import { bridge, readConnectMessage, readPickRepoMessage, readSendMessage, readSettingsMessage } from "../lib/bridge";
+import { ProjectBar, SettingsSheet } from "./bridge";
 import { Icon } from "./icons";
 import { ReferencePicker } from "./references";
 import { ConfirmSheet } from "./dialogs";
@@ -121,6 +121,8 @@ export function VicentHost({ route }: { route: Route }) {
   const [loaded, setLoaded] = useState(false);
   // Vicent asked for a repository to give a project: Brine's picker.
   const [pick, setPick] = useState<string | null>(null);
+  // Vicent asked about the app's settings again.
+  const [askSettings, setAskSettings] = useState<string | null>(null);
   const [linkErr, setLinkErr] = useState<string | null>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   /** Where Vicent is now, as it last said. */
@@ -182,6 +184,11 @@ export function VicentHost({ route }: { route: Route }) {
         navigate(`/settings/accounts#${cli}`);
         return;
       }
+      const again = readSettingsMessage(e, origin, frame.current?.contentWindow ?? null);
+      if (again) {
+        setAskSettings(again);
+        return;
+      }
       const repo = readPickRepoMessage(e, origin, frame.current?.contentWindow ?? null);
       if (repo) {
         setPick(repo);
@@ -198,7 +205,7 @@ export function VicentHost({ route }: { route: Route }) {
         at.current = m.path;
         lastPath = m.path;
         if (route.name === "vicent" && routeFor(m.path) !== location.pathname + location.search)
-          history.replaceState(null, "", routeFor(m.path));
+          navigate(routeFor(m.path), true); // tells the bar (ProjectBar) too
         return;
       }
       if (m?.kind === "ready") {
@@ -215,7 +222,7 @@ export function VicentHost({ route }: { route: Route }) {
   // Accepted changes: Vicent hears of it, on the frame's own origin only.
   useEffect(() => {
     if (!origin) return;
-    bridge.setReply((project) => frame.current?.contentWindow?.postMessage(returnedMessage(project), origin));
+    bridge.setReply((msg) => frame.current?.contentWindow?.postMessage(msg, origin));
     return () => bridge.setReply(null);
   }, [origin]);
 
@@ -259,6 +266,7 @@ export function VicentHost({ route }: { route: Route }) {
         style={style}
       />
       {pick ? <ReferencePicker project={pick} onClose={() => setPick(null)} /> : null}
+      {askSettings ? <SettingsSheet project={askSettings} onClose={() => setAskSettings(null)} /> : null}
     </>
   );
 }

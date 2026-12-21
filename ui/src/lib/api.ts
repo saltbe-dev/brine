@@ -23,7 +23,15 @@ import type {
 import type { Diff, NewTask, Task } from "./tasks";
 import type { PreviewInfo } from "./preview";
 import type { VicentStatus } from "./vicent";
-import type { BridgeInfo, BridgeOpen, BridgeOpened, BridgeResult, BridgeReview, ReviewNote } from "./bridge";
+import type {
+  BridgeInfo,
+  BridgeOpen,
+  BridgeOpened,
+  BridgeResult,
+  BridgeReview,
+  ReviewNote,
+  SettingsFile,
+} from "./bridge";
 
 export class ApiError extends Error {
   constructor(
@@ -529,6 +537,7 @@ export const api = {
     call<BridgeResult>("POST", `/api/v1/vicent/bridge/${id(p)}/undo${start ? "?start=1" : ""}`, undefined, 180_000),
   bridgeAgent: (p: string) => call<void>("POST", `/api/v1/vicent/bridge/${id(p)}/agent`),
   bridgeSettings: (p: string, use: boolean) => call<void>("POST", `/api/v1/vicent/bridge/${id(p)}/settings`, { use }),
+  bridgeSettingsFiles: (p: string) => call<{ files: SettingsFile[] }>("GET", `/api/v1/vicent/bridge/${id(p)}/settings`),
   bridgeStartServer: (p: string) => call<void>("POST", `/api/v1/vicent/bridge/${id(p)}/start-server`),
   references: (p: string) =>
     call<{ references: VicentReference[] }>("GET", `/api/v1/vicent/bridge/${id(p)}/references`),
