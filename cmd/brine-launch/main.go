@@ -13,6 +13,7 @@
 //	brine-launch protocol                   print the protocol this launcher speaks
 //	brine-launch ports                      list the ports a web server listens on (JSON)
 //	brine-launch dial --port N              join stdin/stdout to a port on loopback
+//	brine-launch app start|status|stop --name vicent   run an app (app.go)
 //
 // Only the Go standard library is used, so the binary is static and tiny.
 package main
@@ -101,6 +102,8 @@ func main() {
 		err = portsCmd(os.Stdout)
 	case "dial":
 		err = dialCmd(os.Args[2:], os.Stdin, os.Stdout)
+	case "app":
+		err = appCmd(os.Args[2:])
 	case "event":
 		// Hooks must never break the CLI: always exit 0, print nothing.
 		eventCmd(os.Args[2:], os.Stdin)
@@ -119,7 +122,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: brine-launch init | start --cli NAME | wait-output [--timeout D] | capture [--lines N] | chat --cli NAME --thread ID [--file PATH]... | chat-stop --thread ID | protocol | ports | dial --port N")
+	fmt.Fprintln(os.Stderr, "usage: brine-launch init | start --cli NAME | wait-output [--timeout D] | capture [--lines N] | chat --cli NAME --thread ID [--file PATH]... | chat-stop --thread ID | protocol | ports | dial --port N | app start|status|stop --name NAME")
 	os.Exit(2)
 }
 
@@ -146,7 +149,10 @@ var secretLine = regexp.MustCompile(`^([A-Z_][A-Z0-9_]*)=(.*)$`)
 
 // readSecrets reads KEY=VALUE lines from r (at most 64 KiB). Values are never
 // printed, including in errors.
-func readSecrets(r io.Reader) (map[string]string, error) {
+func readSecrets(r io.Reader) (map[string]string, error) { return readNamed(r, secretNames) }
+
+// readNamed is readSecrets for the names in allowed.
+func readNamed(r io.Reader, allowed map[string]bool) (map[string]string, error) {
 	out := map[string]string{}
 	sc := bufio.NewScanner(io.LimitReader(r, 64<<10))
 	sc.Buffer(make([]byte, 0, 4096), 64<<10)
@@ -159,7 +165,7 @@ func readSecrets(r io.Reader) (map[string]string, error) {
 		if m == nil {
 			return nil, errors.New("malformed secret line on stdin")
 		}
-		if !secretNames[m[1]] {
+		if !allowed[m[1]] {
 			return nil, fmt.Errorf("secret name %q is not accepted", m[1])
 		}
 		out[m[1]] = m[2]
