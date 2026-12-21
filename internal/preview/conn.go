@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/LucasUltremare/brine/internal/store"
 )
@@ -221,6 +222,9 @@ func (s *Service) listPorts(ctx context.Context, x store.Session) ([]Listener, e
 				l.Process = l.Process[:60]
 			}
 			l.Process = strings.ToValidUTF8(l.Process, "")
+			if len(l.Dir) > 300 || !utf8.ValidString(l.Dir) {
+				l.Dir = ""
+			}
 			valid = append(valid, l)
 		}
 	}
@@ -372,3 +376,13 @@ func (c *execConn) SetDeadline(t time.Time) error {
 }
 func (c *execConn) SetReadDeadline(t time.Time) error  { _ = c.out.SetReadDeadline(t); return nil }
 func (c *execConn) SetWriteDeadline(t time.Time) error { _ = c.in.SetWriteDeadline(t); return nil }
+
+// DialSession connects to port on the loopback of a session's own
+// container (the Vicent bridge's tunnel): the same path as the preview,
+// never another container or address.
+func (s *Service) DialSession(ctx context.Context, x store.Session, port int) (net.Conn, error) {
+	if x.Status != store.StatusRunning || s.isApp(x.ID) {
+		return nil, stateErr(StateSessionOff, port)
+	}
+	return s.dial(ctx, x, port)
+}

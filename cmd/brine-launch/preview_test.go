@@ -38,6 +38,9 @@ func fakeProc(t *testing.T, tcp, tcp6 string, procs map[string]struct {
 		dir := filepath.Join(root, pid)
 		must(os.MkdirAll(filepath.Join(dir, "fd"), 0o755))
 		must(os.WriteFile(filepath.Join(dir, "comm"), []byte(p.comm+"\n"), 0o644))
+		if p.comm == "node" {
+			must(os.Symlink("/workspace/apps/web", filepath.Join(dir, "cwd")))
+		}
 		must(os.WriteFile(filepath.Join(dir, "cmdline"), []byte(strings.ReplaceAll(p.cmdline, " ", "\x00")+"\x00"), 0o644))
 		for i, ino := range p.inodes {
 			must(os.Symlink("socket:["+ino+"]", filepath.Join(dir, "fd", strconv.Itoa(i+3))))
@@ -68,7 +71,7 @@ func TestListeners(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Listener{{3001, ""}, {5173, "node vite"}, {8080, "python3 http.server"}}
+	want := []Listener{{3001, "", ""}, {5173, "node vite", "apps/web"}, {8080, "python3 http.server", ""}}
 	if len(got) != len(want) {
 		t.Fatalf("got %+v, want %+v", got, want)
 	}
@@ -188,6 +191,14 @@ func TestOwnerName(t *testing.T) {
 	} {
 		if got := c.o.name(); got != c.want {
 			t.Errorf("%+v: %q, want %q", c.o, got, c.want)
+		}
+	}
+}
+
+func TestWorkDir(t *testing.T) {
+	for in, want := range map[string]string{"/workspace": ".", "/workspace/apps/web": "apps/web", "/tmp": "", "/workspace/../etc": "", "": ""} {
+		if got := workDir(in); got != want {
+			t.Errorf("workDir(%q) = %q, want %q", in, got, want)
 		}
 	}
 }

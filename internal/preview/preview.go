@@ -116,6 +116,8 @@ func stateErr(state string, port int) *Error { return &Error{State: state, Port:
 type Listener struct {
 	Port    int    `json:"port"`
 	Process string `json:"process,omitempty"`
+	// Dir is the server's folder in the project ("." the root; "" unknown).
+	Dir string `json:"dir,omitempty"`
 }
 
 // Service runs previews.

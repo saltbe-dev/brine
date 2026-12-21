@@ -47,6 +47,9 @@ func (e *exitError) Error() string { return e.msg }
 type Listener struct {
 	Port    int    `json:"port"`
 	Process string `json:"process,omitempty"`
+	// Dir is the server's folder in the project (its working directory
+	// under /workspace, "." for the root), for the app's folder in Vicent.
+	Dir string `json:"dir,omitempty"`
 }
 
 // procRoot is /proc (tests point it at a fixture).
@@ -94,6 +97,9 @@ func listeners(root string) ([]Listener, error) {
 		l.Port = port
 		if l.Process == "" {
 			l.Process = o.name()
+		}
+		if l.Dir == "" {
+			l.Dir = o.dir
 		}
 		byPort[port] = l
 	}
@@ -162,6 +168,17 @@ func procIP(h string) net.IP {
 type owner struct {
 	comm string
 	args []string
+	dir  string
+}
+
+// workDir is a process's folder relative to the project's clone ("" when
+// outside it).
+func workDir(cwd string) string {
+	rel, err := filepath.Rel("/workspace", cwd)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, "../") || len(rel) > 300 {
+		return ""
+	}
+	return rel
 }
 
 func (o owner) name() string {
@@ -230,7 +247,8 @@ func socketOwners(root string, inodes map[string]int) map[string]owner {
 			if o == nil {
 				comm, _ := os.ReadFile(filepath.Join(dir, "comm"))
 				cmdline, _ := os.ReadFile(filepath.Join(dir, "cmdline"))
-				o = &owner{comm: strings.TrimSpace(string(comm)), args: strings.Split(string(bytes.TrimRight(cmdline, "\x00")), "\x00")}
+				cwd, _ := os.Readlink(filepath.Join(dir, "cwd"))
+				o = &owner{comm: strings.TrimSpace(string(comm)), args: strings.Split(string(bytes.TrimRight(cmdline, "\x00")), "\x00"), dir: workDir(cwd)}
 			}
 			out[ino] = *o
 		}
