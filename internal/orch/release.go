@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,6 +27,9 @@ const assetsScript = `set -eu
 repo=$1 tag=$2
 shift 2
 for f in "$@"; do gh release download "$tag" --repo "$repo" --pattern "$f" --dir /workspace; done`
+
+// sizesScript prints "SIZE NAME" for each file of release $2.
+const sizesScript = `gh api "repos/$1/releases/tags/$2" --jq '.assets[] | "\(.size) \(.name)"'`
 
 var releaseArgRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$`)
 
@@ -70,18 +74,46 @@ func (g *GitHubRepos) Subjects(ctx context.Context, repo, from, to string) ([]st
 // DownloadRelease puts files of a release in a new folder, which the caller
 // removes.
 func (g *GitHubRepos) DownloadRelease(ctx context.Context, repo, tag string, files ...string) (string, error) {
-	// Next to the clones: a folder the container runtime can mount, which the
-	// system's temp folder is not everywhere.
-	if err := os.MkdirAll(g.Dir, 0o700); err != nil {
-		return "", err
-	}
-	dir, err := os.MkdirTemp(filepath.Dir(g.Dir), "update-")
+	dir, err := g.SignedDir()
 	if err != nil {
 		return "", err
 	}
-	if _, err := g.script(ctx, []env.Mount{{Source: dir, Target: env.Workdir}}, 10*time.Minute, assetsScript, repo, append([]string{tag}, files...)...); err != nil {
+	if err := g.DownloadReleaseInto(ctx, repo, tag, dir, files...); err != nil {
 		_ = os.RemoveAll(dir)
 		return "", err
 	}
 	return dir, nil
+}
+
+// SignedDir makes a folder for DownloadReleaseInto: next to the clones, a
+// folder the container runtime can mount, which the system's temp folder is
+// not everywhere.
+func (g *GitHubRepos) SignedDir() (string, error) {
+	if err := os.MkdirAll(g.Dir, 0o700); err != nil {
+		return "", err
+	}
+	return os.MkdirTemp(filepath.Dir(g.Dir), "update-")
+}
+
+// DownloadReleaseInto downloads files of a release into dir, which the
+// caller made with SignedDir and removes. The caller may watch it fill.
+func (g *GitHubRepos) DownloadReleaseInto(ctx context.Context, repo, tag, dir string, files ...string) error {
+	_, err := g.script(ctx, []env.Mount{{Source: dir, Target: env.Workdir}}, 10*time.Minute, assetsScript, repo, append([]string{tag}, files...)...)
+	return err
+}
+
+// AssetSizes returns the size of each file of a release.
+func (g *GitHubRepos) AssetSizes(ctx context.Context, repo, tag string) (map[string]int64, error) {
+	out, err := g.script(ctx, nil, time.Minute, sizesScript, repo, tag)
+	if err != nil {
+		return nil, err
+	}
+	sizes := map[string]int64{}
+	for _, l := range strings.Split(out, "\n") {
+		n, name, ok := strings.Cut(strings.TrimSpace(l), " ")
+		if v, err := strconv.ParseInt(n, 10, 64); ok && err == nil {
+			sizes[name] = v
+		}
+	}
+	return sizes, nil
 }
