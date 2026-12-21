@@ -56,7 +56,11 @@ presentation. Updates are offered in Settings → Storage and never applied on t
   session). Without one the tab offers **Open Accounts**.
 - `brine-launch app start` runs `vicent up` with `VICENT_EMBEDDED=1`,
   `VICENT_DATA_DIR=/home/brine/vicent`, `VICENT_LISTEN=127.0.0.1:7633`,
-  `VICENT_PREVIEW_LISTEN=127.0.0.1:7634` and `VICENT_EMBED_SECRET_FILE`.
+  `VICENT_PREVIEW_LISTEN=127.0.0.1:7634`, `VICENT_EMBED_SECRET_FILE`, and the image's
+  headless Chrome for exports (PDF, PNG, PowerPoint):
+  `VICENT_BROWSER=/opt/chrome-headless-shell/chrome` (the wrapper that finds its libraries;
+  the binary alone fails on `libgbm.so.1`) and `VICENT_BROWSER_NO_SANDBOX=1`, as for
+  brine-browser-mcp: the container is the sandbox.
 - The secret is new for every start and restart. It reaches the container on
   brine-launch's stdin, never in the container's configuration (`inspect`), an argument or
   an environment variable, and becomes a new 0600 file in `/tmp/brine-app` (the container's
@@ -70,6 +74,10 @@ presentation. Updates are offered in Settings → Storage and never applied on t
   and under 5% CPU; when that cannot be read, it is busy. It
   survives Brine restarts and `brine update`; after an update it is recreated (with the
   same home) once it is idle.
+- While it is in use (a request open, or used in the last 15 minutes) Brine checks
+  `/healthz` every 3 seconds. Two misses in a row (its container removed or stopped, or
+  Vicent gone) make it "stopped responding": an open tab shows **Restart Vicent** within
+  seconds, and after the restart opens a new frame where it was.
 
 ## The proxy
 
@@ -84,22 +92,28 @@ never through Cloudflare Tunnel, which publishes one address: the tab says so.
   `X-Vicent-Embed: <secret>` on the interface port only, never on frames. Host is
   `127.0.0.1:7633` or `:7634`; `Forwarded` and `X-Forwarded-*` are dropped; Brine's cookies
   never pass.
-- Answers may be framed only by Brine (interface) or by the interface (frames):
-  `frame-ancestors` is set, `X-Frame-Options` removed.
+- Answers may be framed only by Brine (interface) or by the interface inside Brine (frames):
+  `frame-ancestors <Brine>` on the interface port, `frame-ancestors <interface> <Brine>` on
+  the frames port, since the browser checks every page around a frame, not only its
+  parent. Vicent's own headers must say the same. `X-Frame-Options` is removed. Messages
+  from Brine's own pages still go to the parent alone.
 - The interface port takes only requests with `Sec-Fetch-Site: same-origin` (and, with an
   `Origin`, its own), so a project's page on the frames port, which is the same site, cannot
   reach it, not even with a navigation or an image. The one exception is Brine's frame
   opening the one-time link at `/__brine/enter`, which then moves on from the interface's
   own origin. WebSocket handshakes there need the interface's own `Origin` (and
-  `same-origin` when they carry `Sec-Fetch-Site`); SSE is a request like the others. A
-  browser that sends no `Sec-Fetch-Site` cannot open Vicent.
+  `same-origin` when they carry `Sec-Fetch-Site`); SSE is a request like the others.
+- Browsers send `Sec-Fetch-Site` only in secure contexts (HTTPS, loopback). There its
+  absence is refused. On plain HTTP elsewhere (`http://192.168.x.x`) `Origin` decides:
+  `GET` and `HEAD` pass without one or with the interface's own; changes and WebSockets
+  need the interface's own.
 - The frames port takes its own origin, the interface's, and same-site requests without an
   `Origin` (a frame's navigation carries none); never another host.
 - SSE, WebSocket, Range and large uploads pass as they are.
 
 ## The tab
 
-- The frame is mounted once and kept above the pages: switching tabs hides it without a
+- The frame (`allow`: clipboard, fullscreen, `web-share` for "Save to this phone") is mounted once and kept above the pages: switching tabs hides it without a
   reload. Brine's address carries the path inside Vicent (`/vicent/projects/p-1`), so reload,
   back and forward work. Messages are only `{vicent:"ready"}`, `{vicent:"route", path}` from
   Vicent, checked against the frame's window and origin, and `{brine:"route", path}` to it.
