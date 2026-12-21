@@ -87,6 +87,8 @@ type Server struct {
 	Preview *preview.Service
 	// Vicent runs the Vicent tab (nil: not available).
 	Vicent *vicent.Manager
+	// Bridge carries a session's site to Vicent and back (nil: not available).
+	Bridge *vicent.Bridge
 
 	viewers viewers
 }
@@ -196,6 +198,7 @@ func (s *Server) Handler() http.Handler {
 	s.localAIRoutes(mux)
 	s.remoteRoutes(mux)
 	s.vicentRoutes(mux)
+	s.bridgeRoutes(mux)
 	mux.HandleFunc("POST /api/v1/mcp/token", s.mcpToken)
 	mux.HandleFunc("GET /api/v1/push/key", s.pushKey)
 	mux.HandleFunc("POST /api/v1/push/subscribe", s.pushSubscribe)
