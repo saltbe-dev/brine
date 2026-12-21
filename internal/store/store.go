@@ -219,6 +219,13 @@ var migrations = []string{
 		used_at      INTEGER
 	);
 	CREATE INDEX mcp_tokens_grant ON mcp_tokens(grant_id);`,
+
+	// A conversation can go on with another CLI, for instance when the first
+	// one reached its usage limit.
+	`ALTER TABLE chat_threads ADD COLUMN run TEXT NOT NULL DEFAULT '';
+	ALTER TABLE chat_messages ADD COLUMN cli TEXT NOT NULL DEFAULT '';
+	ALTER TABLE chat_messages ADD COLUMN limited INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE chat_messages ADD COLUMN resets_at INTEGER NOT NULL DEFAULT 0;`,
 }
 
 // Open opens (and migrates) the database at path.

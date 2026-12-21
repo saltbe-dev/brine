@@ -18,6 +18,19 @@ version is listed as unreleased.
   Brine's agent and MCP clients get tools for the same, so "send the login screen to Vicent
   and make it more modern" works by conversation; bringing changes back always stops at your
   review. Not for view-only devices.
+- **Brine's chat works through every connected account.** With Codex, Brine answered but could
+  not do anything: Codex refused each of Brine's tools ("MCP tool call requires approval, but
+  approval policy is never"). Now it uses them as Claude Code does, under the same autonomy
+  mode and approvals. An **Antigravity** account can run the chat too; it could be connected
+  before, but not chosen.
+- **When an account reaches its usage limit, Brine asks what to go on with.** The reply says
+  which CLI stopped and when it works again, with a button for each other connected account
+  (or a local model). The one you choose gets the conversation, with what Brine had already
+  done, and carries on from where the work stopped. Devices with notifications on get a push.
+  New conversations start on an account that is not at its limit. This is for Brine's own
+  chat: a coding session that reaches a limit still stays with its CLI.
+- These need the session image of this version; Brine replaces its machine by itself after the
+  update.
 
 ## 0.7.0 (2026-12-21)
 

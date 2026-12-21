@@ -39,16 +39,10 @@ import { BetaTag, LocalModelPicker } from "../components/local-ai";
 import { MenuButton } from "../components/menu";
 import { Sheet } from "../components/sheet";
 import { Sidebar } from "../components/shell";
+import { CLI_NAME, UsageLimit } from "../components/usage-limit";
 
 // The shell tab needs xterm.js: load it only when opened.
 const MachineShell = lazy(() => import("./terminal").then((m) => ({ default: m.MachineShell })));
-
-const CLI_NAME: Record<ChatCLI, string> = {
-  claude: "Claude Code",
-  codex: "Codex",
-  gemini: "Gemini CLI",
-  local: "Local (beta)",
-};
 
 /** Tracks the visual viewport so the composer sits above the phone keyboard. */
 function useViewportHeight(): number | null {
@@ -372,6 +366,21 @@ export function ChatView({
     [sending, chat, readOnly, threadId, cli, model, onError, onThread],
   );
 
+  const goOn = async (to: ChatCLI, localModel?: string) => {
+    if (!threadId || chat.running || readOnly) return;
+    stick.current = true;
+    try {
+      const files = filesOf(chat.messages.findLast((m) => m.role === "user")) ?? [];
+      const paths = await Promise.all(files.map(addChatFile));
+      const r = await chatApi.continue(threadId, to, paths, localModel);
+      chat.setThread(r.thread);
+      chat.upsert(r.assistant);
+      chat.follow(threadId);
+    } catch (e) {
+      onError((e as Error).message);
+    }
+  };
+
   const stop = () => {
     if (threadId) chatApi.stop(threadId).catch((e: Error) => onError(e.message));
   };
@@ -408,6 +417,9 @@ export function ChatView({
                 <BrineReply
                   key={m.id}
                   m={m}
+                  movedTo={movedTo(chat.messages, i)}
+                  clis={ov?.clis ?? []}
+                  onContinue={i === chat.messages.length - 1 && !readOnly ? goOn : undefined}
                   live={chat.running && i === chat.messages.length - 1}
                   onRetry={
                     i === chat.messages.length - 1 && m.error && !readOnly && filesOf(chat.messages[i - 1])
@@ -508,7 +520,7 @@ function Welcome({
         <div className="note mt-7">
           <Icon name="key" size={16} />
           <span>
-            Connect Claude Code, Codex or Gemini CLI so Brine can answer.{" "}
+            Connect Claude Code, Codex, Gemini CLI or Antigravity so Brine can answer.{" "}
             <button type="button" className="link" onClick={() => navigate("/settings/accounts")}>
               Open Accounts
             </button>
@@ -562,7 +574,28 @@ function UserBubble({ m }: { m: ChatMessage }) {
   );
 }
 
-function BrineReply({ m, live, onRetry }: { m: ChatMessage; live: boolean; onRetry?: () => void }) {
+/** The CLI reply i came from, when the reply before it came from another. */
+function movedTo(messages: ChatMessage[], i: number): ChatCLI | undefined {
+  const cli = messages[i]?.cli;
+  const before = messages.slice(0, i).findLast((m) => m.role === "assistant")?.cli;
+  return cli && before && cli !== before ? cli : undefined;
+}
+
+function BrineReply({
+  m,
+  live,
+  movedTo,
+  clis,
+  onContinue,
+  onRetry,
+}: {
+  m: ChatMessage;
+  live: boolean;
+  movedTo?: ChatCLI;
+  clis: ChatOverview["clis"];
+  onContinue?: (cli: ChatCLI, model?: string) => Promise<void>;
+  onRetry?: () => void;
+}) {
   const lastText = useMemo(() => {
     for (let i = m.parts.length - 1; i >= 0; i--) if (m.parts[i]!.type === "text") return i;
     return -1;
@@ -574,6 +607,7 @@ function BrineReply({ m, live, onRetry }: { m: ChatMessage; live: boolean; onRet
         <BrineCube size={18} />
       </span>
       <div className="min-w-0 flex-1 space-y-3">
+        {movedTo ? <p className="label">Continued with {CLI_NAME[movedTo]}</p> : null}
         {m.parts.map((p, i) =>
           p.type === "tool" ? (
             <ToolCard key={p.id || i} p={p} />
@@ -588,7 +622,9 @@ function BrineReply({ m, live, onRetry }: { m: ChatMessage; live: boolean; onRet
             <i />
           </span>
         ) : null}
-        {m.error ? (
+        {m.limited && m.cli ? (
+          <UsageLimit cli={m.cli} resetsAt={m.resets_at} clis={clis} onContinue={onContinue} onRetry={onRetry} />
+        ) : m.error ? (
           <div className="chat-error">
             <Icon name="warn" size={14} />
             <span className="min-w-0 flex-1 whitespace-pre-wrap">{m.error}</span>
@@ -937,7 +973,7 @@ function Composer({
                   .filter((c) => c.connected)
                   .map((c) => (
                     <option key={c.id} value={c.id}>
-                      via {c.name}
+                      {c.limited ? `via ${c.name} (at its limit)` : `via ${c.name}`}
                     </option>
                   ))}
               </select>

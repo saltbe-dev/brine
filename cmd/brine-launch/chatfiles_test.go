@@ -128,6 +128,7 @@ func TestChatTakesTheDaemonsCall(t *testing.T) {
 	}{
 		{store.ChatThread{ID: id, CLI: "claude"}, nil},
 		{store.ChatThread{ID: id, CLI: "codex", CLISession: "thr_1"}, nil},
+		{store.ChatThread{ID: "another", Run: id, CLI: "antigravity", CLISession: "c-1"}, nil},
 		{store.ChatThread{ID: id, CLI: "local", CLISession: "x"}, []string{"--llm-url", "http://127.0.0.1:7434/llm", "--model", "qwen3:14b"}},
 	} {
 		argv := chat.LaunchArgv(c.th, c.local, files)

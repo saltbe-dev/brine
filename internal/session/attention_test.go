@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/LucasUltremare/brine/internal/store"
 )
 
 func writeAttn(t *testing.T, p, body string) {
@@ -122,5 +124,45 @@ func TestAgentCLIPicksAConnectedAccount(t *testing.T) {
 	m.SetCredentials(&connectedCreds{on: map[string]bool{"claude": true, "gemini": true}})
 	if got := m.agentCLI(ctx); got != "claude" {
 		t.Fatalf("claude first: %q", got)
+	}
+}
+
+// A new conversation does not start on an account at its usage limit.
+func TestAgentCLISkipsALimitedAccount(t *testing.T) {
+	ctx := context.Background()
+	m, _, _ := setup(t, 8)
+	creds := &connectedCreds{on: map[string]bool{"claude": true, "antigravity": true}}
+	m.SetCredentials(creds)
+	now := time.Now().UnixMilli()
+	if err := m.st.AddChatThread(ctx, store.ChatThread{ID: "t", CLI: "claude"}); err != nil {
+		t.Fatal(err)
+	}
+	put := func(msg store.ChatMessage) {
+		t.Helper()
+		msg.ThreadID, msg.Role, msg.CLI = "t", "assistant", "claude"
+		if err := m.st.PutChatMessage(ctx, msg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(store.ChatMessage{ID: "1", Error: "limit", Limited: true, ResetsAt: now + 60_000, CreatedAt: now})
+	if got := m.agentCLI(ctx); got != "antigravity" {
+		t.Fatalf("claude at its limit: %q", got)
+	}
+	creds.on["antigravity"] = false
+	if got := m.agentCLI(ctx); got != "claude" {
+		t.Fatalf("nothing else connected: %q", got)
+	}
+	creds.on["antigravity"] = true
+	put(store.ChatMessage{ID: "1", Error: "limit", Limited: true, ResetsAt: now - 1, CreatedAt: now})
+	if got := m.agentCLI(ctx); got != "claude" {
+		t.Fatalf("the limit ended: %q", got)
+	}
+	put(store.ChatMessage{ID: "2", Error: "limit", Limited: true, CreatedAt: now + 1})
+	if got := m.agentCLI(ctx); got != "antigravity" {
+		t.Fatalf("a limit with no end given: %q", got)
+	}
+	put(store.ChatMessage{ID: "3", Parts: []store.ChatPart{{Type: "text", Text: "ok"}}, CreatedAt: now + 2})
+	if got := m.agentCLI(ctx); got != "claude" {
+		t.Fatalf("it answered since: %q", got)
 	}
 }

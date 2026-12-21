@@ -41,6 +41,9 @@ func TestChatArgv(t *testing.T) {
 	a, _ = chatArgv("codex", th, "", "http://h/mcp")
 	if s := strings.Join(a, " "); !strings.HasPrefix(s, "codex exec --json") || !strings.HasSuffix(s, " -") || !strings.Contains(s, `sandbox_mode="read-only"`) {
 		t.Fatalf("codex: %s", s)
+	} else if !strings.Contains(s, `mcp_servers.brine.default_tools_approval_mode="approve"`) || !strings.Contains(s, "mcp_servers.brine.tool_timeout_sec=900") {
+		// Without it codex exec refuses every one of Brine's tools.
+		t.Fatalf("codex may not use Brine's tools: %s", s)
 	}
 	a, _ = chatArgv("codex", th, "019a-thread", "")
 	if s := strings.Join(a, " "); !strings.HasPrefix(s, "codex exec resume") || !strings.HasSuffix(s, "019a-thread -") {

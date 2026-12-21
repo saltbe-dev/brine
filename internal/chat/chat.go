@@ -1,6 +1,6 @@
 // Package chat is Brine's chat: conversations with Brine itself, as opposed
 // to the coding sessions it runs. Each turn runs the official CLI the person
-// signed in to (claude -p, codex exec, gemini -p) once, non-interactively, on
+// signed in to (claude -p, codex exec, gemini -p, agy) once, non-interactively, on
 // Brine's machine (a session of the brine-agent project), with only Brine's
 // MCP tools. The CLI's machine-readable output becomes the chat's messages:
 // text, and small cards for the tools Brine used. Brine never calls a model
@@ -70,6 +70,7 @@ type turn struct {
 	subs    map[chan store.ChatMessage]struct{}
 	cancel  context.CancelFunc
 	machine string
+	run     string // what the launcher calls it (store.ChatThread.RunID)
 	stopped bool
 }
 
@@ -143,9 +144,10 @@ func title(text string) string {
 
 // Sent is what Send returns.
 type Sent struct {
-	Thread    store.ChatThread  `json:"thread"`
-	User      store.ChatMessage `json:"user"`
-	Assistant store.ChatMessage `json:"assistant"`
+	Thread store.ChatThread `json:"thread"`
+	// User is the person's message (nil after Continue, which has none).
+	User      *store.ChatMessage `json:"user,omitempty"`
+	Assistant store.ChatMessage  `json:"assistant"`
 }
 
 // Send adds the person's message and starts Brine's reply. threadID "" starts
@@ -162,22 +164,31 @@ type localMachine interface {
 	NormalizeModel(model string) (string, error)
 }
 
+// fileParts are a message's attached files, as its parts.
+func fileParts(files []string) ([]store.ChatPart, error) {
+	if len(files) > MaxFiles {
+		return nil, fmt.Errorf("%w: at most %d files per message", session.ErrBadRequest, MaxFiles)
+	}
+	parts := []store.ChatPart{}
+	for _, f := range files {
+		if !session.ValidFile(f) {
+			return nil, fmt.Errorf("%w: not an attached file", session.ErrBadRequest)
+		}
+		parts = append(parts, store.ChatPart{Type: "file", Name: path.Base(f)})
+	}
+	return parts, nil
+}
+
 // SendModel is Send; a new conversation on the "local" CLI (local AI, beta)
 // also names its model, which must be installed and able to call tools.
 func (s *Service) SendModel(ctx context.Context, threadID, cli, model, text string, files ...string) (Sent, error) {
 	text = strings.TrimSpace(text)
-	if len(files) > MaxFiles {
-		return Sent{}, fmt.Errorf("%w: at most %d files per message", session.ErrBadRequest, MaxFiles)
+	parts, err := fileParts(files)
+	if err != nil {
+		return Sent{}, err
 	}
-	parts := []store.ChatPart{}
 	if text != "" {
-		parts = append(parts, store.ChatPart{Type: "text", Text: text})
-	}
-	for _, f := range files {
-		if !session.ValidFile(f) {
-			return Sent{}, fmt.Errorf("%w: not an attached file", session.ErrBadRequest)
-		}
-		parts = append(parts, store.ChatPart{Type: "file", Name: path.Base(f)})
+		parts = append([]store.ChatPart{{Type: "text", Text: text}}, parts...)
 	}
 	if len(parts) == 0 {
 		return Sent{}, fmt.Errorf("%w: write a message", session.ErrBadRequest)
@@ -185,40 +196,28 @@ func (s *Service) SendModel(ctx context.Context, threadID, cli, model, text stri
 	if len(text) > 32<<10 {
 		return Sent{}, fmt.Errorf("%w: the message is too long", session.ErrBadRequest)
 	}
-	now := time.Now().UnixMilli()
-	var t store.ChatThread
-	if threadID == "" {
-		c, err := s.M.ChatCLI(ctx, cli)
+	if threadID != "" {
+		t, err := s.St.ChatThread(ctx, threadID)
 		if err != nil {
 			return Sent{}, err
 		}
-		if text == "" {
-			text = path.Base(files[0]) // the conversation's title, and what Brine reads
-		}
-		t = store.ChatThread{ID: newID(), Title: title(text), CLI: c, CreatedAt: now, UpdatedAt: now}
-		if c == session.CLILocal {
-			lm, ok := s.M.(localMachine)
-			if !ok {
-				return Sent{}, fmt.Errorf("%w: local models are not available", session.ErrConflict)
-			}
-			if t.Model, err = lm.NormalizeModel(model); err != nil {
-				return Sent{}, err
-			}
-			// Checked now, so a model that cannot call tools fails here
-			// and not in the middle of the turn.
-			if _, _, err := lm.ChatLocal(ctx, t.Model); err != nil {
-				return Sent{}, err
-			}
-		} else if model != "" {
-			return Sent{}, fmt.Errorf("%w: a model is only chosen for local conversations", session.ErrBadRequest)
-		}
-	} else {
-		var err error
-		if t, err = s.St.ChatThread(ctx, threadID); err != nil {
-			return Sent{}, err
-		}
+		return s.start(ctx, t, false, parts, text, files)
 	}
+	c, model, err := s.pick(ctx, cli, model)
+	if err != nil {
+		return Sent{}, err
+	}
+	if text == "" {
+		text = path.Base(files[0]) // the conversation's title, and what Brine reads
+	}
+	now := time.Now().UnixMilli()
+	t := store.ChatThread{ID: newID(), Title: title(text), CLI: c, Model: model, CreatedAt: now, UpdatedAt: now}
+	return s.start(ctx, t, true, parts, text, files)
+}
 
+// start begins a turn in t (created now if isNew): parts are the person's
+// message (none when Brine carries on by itself), text what the CLI is asked.
+func (s *Service) start(ctx context.Context, t store.ChatThread, isNew bool, parts []store.ChatPart, text string, files []string) (Sent, error) {
 	s.mu.Lock()
 	if s.turns == nil {
 		s.turns = map[string]*turn{}
@@ -232,7 +231,7 @@ func (s *Service) SendModel(ctx context.Context, threadID, cli, model, text stri
 		return Sent{}, fmt.Errorf("%w: Brine is answering in %d conversations already; wait for one to finish", session.ErrConflict, MaxRunning)
 	}
 	tctx, cancel := context.WithTimeout(context.Background(), TurnTimeout)
-	tu := &turn{subs: map[chan store.ChatMessage]struct{}{}, cancel: cancel}
+	tu := &turn{subs: map[chan store.ChatMessage]struct{}{}, cancel: cancel, run: t.RunID()}
 	s.turns[t.ID] = tu
 	s.mu.Unlock()
 
@@ -243,27 +242,43 @@ func (s *Service) SendModel(ctx context.Context, threadID, cli, model, text stri
 		s.mu.Unlock()
 		return Sent{}, err
 	}
-	if threadID == "" {
+	if isNew {
 		if err := s.St.AddChatThread(ctx, t); err != nil {
 			return fail(err)
 		}
+	} else if t.CLISession == "" {
+		// This CLI knows nothing of the conversation: tell it.
+		msgs, err := s.St.ChatMessages(ctx, t.ID)
+		if err != nil {
+			return fail(err)
+		}
+		if h := history(msgs); h != "" {
+			text = h + "\n\n" + text
+		}
 	}
-	user := store.ChatMessage{ID: newID(), ThreadID: t.ID, Role: "user", Parts: parts, CreatedAt: now}
-	if err := s.St.PutChatMessage(ctx, user); err != nil {
-		return fail(err)
+	now := time.Now().UnixMilli()
+	out := Sent{}
+	if len(parts) > 0 {
+		out.User = &store.ChatMessage{ID: newID(), ThreadID: t.ID, Role: "user", Parts: parts, CreatedAt: now}
+		if err := s.St.PutChatMessage(ctx, *out.User); err != nil {
+			return fail(err)
+		}
 	}
-	reply := store.ChatMessage{ID: newID(), ThreadID: t.ID, Role: "assistant", Parts: []store.ChatPart{}, CreatedAt: now + 1}
+	reply := store.ChatMessage{ID: newID(), ThreadID: t.ID, Role: "assistant", Parts: []store.ChatPart{}, CLI: t.CLI, CreatedAt: now + 1}
 	if err := s.St.PutChatMessage(ctx, reply); err != nil {
 		return fail(err)
 	}
 	t.UpdatedAt = now
-	_ = s.St.UpdateChatThread(ctx, t)
+	if err := s.St.UpdateChatThread(ctx, t); err != nil {
+		return fail(err)
+	}
 	s.mu.Lock()
 	tu.msg = reply
 	s.mu.Unlock()
 	s.publish(t.ID)
 	go s.turn(tctx, t, tu, text, files)
-	return Sent{Thread: t, User: user, Assistant: reply}, nil
+	out.Thread, out.Assistant = t, reply
+	return out, nil
 }
 
 // update replaces the reply in progress and tells the watchers.
@@ -312,6 +327,9 @@ func (s *Service) turn(ctx context.Context, t store.ChatThread, tu *turn, text s
 	s.mu.Lock()
 	tu.msg.Parts = append([]store.ChatPart{}, b.parts...)
 	tu.msg.Error = b.err
+	if b.limited && t.CLI != session.CLILocal {
+		tu.msg.Limited, tu.msg.ResetsAt = true, b.resetsAt
+	}
 	final := copyMsg(tu.msg)
 	delete(s.turns, t.ID)
 	for ch := range tu.subs {
@@ -332,6 +350,20 @@ func (s *Service) turn(ctx context.Context, t store.ChatThread, tu *turn, text s
 		_ = s.St.UpdateChatThread(bg, cur)
 	}
 	s.publish(t.ID)
+	if final.Limited && s.Hub != nil {
+		s.Hub.Publish(EventLimit, LimitEvent{Thread: t.ID, CLI: t.CLI, ResetsAt: final.ResetsAt})
+	}
+}
+
+// EventLimit fires when a reply stopped at its CLI's usage limit, and the
+// person has to choose what the conversation goes on with. Data: LimitEvent.
+const EventLimit = "chat.limit"
+
+// LimitEvent is the data of EventLimit.
+type LimitEvent struct {
+	Thread   string `json:"thread"`
+	CLI      string `json:"cli"`
+	ResetsAt int64  `json:"resets_at,omitempty"`
 }
 
 func (s *Service) runTurn(ctx context.Context, t store.ChatThread, tu *turn, text string, files []string, b *builder) error {
@@ -425,11 +457,11 @@ var errOldLauncher = errors.New("Brine's machine runs an older brine-launch than
 // machine. local are the options of a local conversation; files are the
 // attached files (session.AddFile paths). cmd/brine-launch parses exactly this.
 func LaunchArgv(t store.ChatThread, local, files []string) []string {
-	argv := []string{"brine-launch", "chat", "--cli", t.CLI, "--thread", t.ID}
+	argv := []string{"brine-launch", "chat", "--cli", t.CLI, "--thread", t.RunID()}
 	argv = append(argv, local...)
 	if t.CLISession != "" {
 		resume := "1"
-		if t.CLI == "codex" {
+		if t.CLI == "codex" || t.CLI == "antigravity" {
 			resume = t.CLISession
 		}
 		argv = append(argv, "--resume", resume)
@@ -516,9 +548,9 @@ func (s *Service) Stop(ctx context.Context, thread string) error {
 	if running {
 		tu.stopped = true
 	}
-	machine := ""
+	machine, run := "", ""
 	if running {
-		machine = tu.machine
+		machine, run = tu.machine, tu.run
 	}
 	s.mu.Unlock()
 	if !running {
@@ -526,7 +558,7 @@ func (s *Service) Stop(ctx context.Context, thread string) error {
 	}
 	if machine != "" {
 		// Ending the local exec client does not end the CLI in the container.
-		_, _ = s.M.Backend().Exec(ctx, machine, []string{"brine-launch", "chat-stop", "--thread", thread}, env.ExecOpts{Timeout: 10 * time.Second})
+		_, _ = s.M.Backend().Exec(ctx, machine, []string{"brine-launch", "chat-stop", "--thread", run}, env.ExecOpts{Timeout: 10 * time.Second})
 	}
 	tu.cancel()
 	return nil

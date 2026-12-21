@@ -84,7 +84,7 @@
   "Copied": "Copié",
   "Copy": "Copier",
   "Ask Brine": "Demander à Brine",
-  "Brine's own chat. It starts sessions, gives them tasks, watches them and publishes their branches, through whichever of Claude Code, Codex or Gemini CLI you connected. It has a shell of its own too.": "Le chat de Brine. Il démarre des sessions, leur confie des tâches, les suit et publie leurs branches, via Claude Code, Codex ou Gemini CLI, celui que vous avez connecté. Il a aussi son propre shell.",
+  "Brine's own chat. It starts sessions, gives them tasks, watches them and publishes their branches, through whichever of Claude Code, Codex, Gemini CLI or Antigravity you connected. It has a shell of its own too.": "Le chat de Brine. Il démarre des sessions, leur confie des tâches, les suit et publie leurs branches, via Claude Code, Codex, Gemini CLI ou Antigravity, celui que vous avez connecté. Il a aussi son propre shell.",
   "Open Brine": "Ouvrir Brine",
   "Brine's shell": "Shell de Brine",
   "The MCP endpoint is off. Start Brine without --mcp-listen off to use the agent.": "Le point d’accès MCP est désactivé. Démarrez Brine sans --mcp-listen off pour utiliser l’agent.",
@@ -602,7 +602,7 @@
   "Loading…": "Chargement…",
   "What should your sessions{0}get done?": "Que doivent faire{0}vos sessions ?",
   "Brine starts and watches your coding sessions, hands them instructions, and tells you what changed. It doesn't write code itself: the sessions do.": "Brine démarre et suit vos sessions de code, leur transmet des instructions et vous dit ce qui a changé. Il n’écrit pas de code lui-même : ce sont les sessions qui le font.",
-  "Connect Claude Code, Codex or Gemini CLI so Brine can answer.": "Connectez Claude Code, Codex ou Gemini CLI pour que Brine puisse répondre.",
+  "Connect Claude Code, Codex, Gemini CLI or Antigravity so Brine can answer.": "Connectez Claude Code, Codex, Gemini CLI ou Antigravity pour que Brine puisse répondre.",
   "Open Accounts": "Ouvrir Comptes",
   "Brine is working": "Brine travaille",
   "Retry": "Réessayer",
@@ -1350,5 +1350,14 @@
   "The session is {0}. It needs to run to compare and bring in Vicent's changes.": "La session est {0}. Elle doit tourner pour comparer et intégrer les changements de Vicent.",
   "Resume the session": "Reprendre la session",
   "Brought into {0}, uncommitted: {1} files changed in the work tree.": "Intégré dans {0}, sans commit : {1} fichiers modifiés dans l'arbre de travail.",
-  "Vicent changed lines the session is still editing, uncommitted, so the two cannot be told apart. The changes will go into the work tree without a commit.": "Vicent a modifié des lignes que la session est encore en train d'éditer, sans commit : impossible de les séparer. Les changements iront dans l'arbre de travail sans commit."
+  "Vicent changed lines the session is still editing, uncommitted, so the two cannot be told apart. The changes will go into the work tree without a commit.": "Vicent a modifié des lignes que la session est encore en train d'éditer, sans commit : impossible de les séparer. Les changements iront dans l'arbre de travail sans commit.",
+  "Usage limit": "Limite d’utilisation",
+  "reached its usage limit.": "a atteint sa limite d’utilisation.",
+  "It works again from {0}.": "De nouveau disponible à partir de {0}.",
+  "Choose what to go on with. It gets this conversation and carries on from where the work stopped.": "Choisissez avec quoi continuer. Il reçoit cette conversation et reprend là où le travail s’est arrêté.",
+  "Connect another account to go on now, or wait for the limit to end.": "Connectez un autre compte pour continuer maintenant, ou attendez la fin de la limite.",
+  "Continue with": "Continuer avec",
+  "Continued with": "Poursuivi avec",
+  "via {0} (at its limit)": "via {0} (à sa limite)",
+  "via {0}": "via {0}"
 }

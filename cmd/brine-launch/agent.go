@@ -40,15 +40,32 @@ func withMCP(cli, url string, argv []string) []string {
 		// Brine gates its own tools (approvals), so Claude need not ask too.
 		return append(append([]string{}, argv...), "--mcp-config", string(b), "--allowedTools", "mcp__brine")
 	case "codex":
-		return append(append([]string{}, argv...),
-			"-c", "mcp_servers.brine.url="+strconv.Quote(url),
-			"-c", `mcp_servers.brine.bearer_token_env_var="BRINE_MCP_TOKEN"`,
+		return append(append(append([]string{}, argv...), codexMCP(url)...),
 			"-c", `projects={"/workspace"={trust_level="trusted"}}`)
+	case "antigravity":
+		_ = agyMCP()
+		return append(append([]string{}, argv...), "--settings", agySettings(false))
 	case "gemini":
 		_ = geminiMCP(url)
 		_ = mergeJSON(".gemini/trustedFolders.json", func(cfg map[string]any) { cfg[workdir] = "TRUST_FOLDER" })
 	}
 	return argv
+}
+
+// mcpToolTimeout is how long a CLI waits for one of Brine's tools, in seconds:
+// they hold a call open while they wait for a session or for an approval.
+const mcpToolTimeout = 900
+
+// codexMCP are Codex's options for Brine's MCP server. Without the approval
+// mode Codex asks before each tool, and an unattended run (codex exec)
+// refuses them all; Brine gates its own tools (approvals), as with Claude.
+func codexMCP(url string) []string {
+	return []string{
+		"-c", "mcp_servers.brine.url=" + strconv.Quote(url),
+		"-c", `mcp_servers.brine.bearer_token_env_var="BRINE_MCP_TOKEN"`,
+		"-c", `mcp_servers.brine.default_tools_approval_mode="approve"`,
+		"-c", "mcp_servers.brine.tool_timeout_sec=" + strconv.Itoa(mcpToolTimeout),
+	}
 }
 
 // The agent's workspace holds only Brine's instructions, so the CLIs are told

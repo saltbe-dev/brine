@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -169,23 +170,40 @@ func (m *Manager) AskBrine(ctx context.Context, cli string) (store.Session, erro
 }
 
 // agentCLI picks the CLI for a new agent session: the first one with an
-// account connected (Claude Code, then Codex, then Gemini CLI), else Claude
-// Code, which then asks you to sign in.
+// account connected (in the order of chatCLIs) that is not at its usage limit,
+// else the first connected, else Claude Code, which then asks you to sign in.
 func (m *Manager) agentCLI(ctx context.Context) string {
 	if c, ok := m.creds.(interface {
 		Connected(ctx context.Context, cli string) bool
 	}); ok {
-		for _, id := range []string{"claude", "codex", "gemini"} {
-			if c.Connected(ctx, id) {
+		var limits map[string]int64
+		if m.st != nil {
+			limits, _ = m.st.ChatLimits(ctx, time.Now())
+		}
+		first := ""
+		for _, id := range chatCLIs {
+			if !c.Connected(ctx, id) {
+				continue
+			}
+			if _, spent := limits[id]; !spent {
 				return id
 			}
+			if first == "" {
+				first = id
+			}
+		}
+		if first != "" {
+			return first
 		}
 	}
 	return "claude"
 }
 
 // chatCLIs are the CLIs Brine's chat can talk through, in order of preference.
-var chatCLIs = []string{"claude", "codex", "gemini"}
+var chatCLIs = []string{"claude", "codex", "gemini", "antigravity"}
+
+// ChatCLIs returns them.
+func ChatCLIs() []string { return slices.Clone(chatCLIs) }
 
 // MachineName is the session Brine's chat runs in. Its terminal is a plain
 // shell ("Brine's machine"); each chat turn runs the chosen CLI there,
@@ -295,7 +313,7 @@ func (m *Manager) ChatCLI(ctx context.Context, want string) (string, error) {
 			return c, nil
 		}
 	}
-	return "", fmt.Errorf("%w: the chat runs claude, codex or gemini", ErrBadRequest)
+	return "", fmt.Errorf("%w: the chat runs claude, codex, gemini or antigravity", ErrBadRequest)
 }
 
 // ChatSecrets returns what one chat turn on Brine's machine x needs: the
@@ -327,7 +345,7 @@ func (m *Manager) ChatSecrets(ctx context.Context, x store.Session, cli string) 
 // LauncherProtocol is the protocol of brine-launch the daemon needs in
 // Brine's machine (`brine-launch protocol`; older launchers have no such
 // command: 0). Must match cmd/brine-launch.
-const LauncherProtocol = 1
+const LauncherProtocol = 2
 
 // launcherProtocol asks the launcher in container name for its protocol.
 func (m *Manager) launcherProtocol(ctx context.Context, name string) (int, error) {
@@ -392,7 +410,7 @@ func (m *Manager) recreateMachine(ctx context.Context, x store.Session) (store.S
 	}
 	if p < LauncherProtocol {
 		return x, fmt.Errorf("%w: the session image %s is older than this Brine (its brine-launch speaks protocol %d, Brine needs %d), "+
-			"so Brine's chat cannot take attached files. Update Brine, or rebuild the image from image/Dockerfile (or pull it) and try again",
+			"so Brine's chat would not work in full. Update Brine, or rebuild the image from image/Dockerfile (or pull it) and try again",
 			ErrConflict, m.cfg.Image, p, LauncherProtocol)
 	}
 	m.machineOK.Store(x.ContainerName, true)

@@ -2,7 +2,9 @@ package chat
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/LucasUltremare/brine/internal/store"
 )
@@ -12,6 +14,10 @@ type builder struct {
 	parts   []store.ChatPart
 	session string // the CLI's own id for this conversation
 	err     string
+	// limited: the turn ended at the account's usage limit, until resetsAt
+	// (unix ms, 0 when unknown).
+	limited  bool
+	resetsAt int64
 }
 
 const (
@@ -124,6 +130,12 @@ func (b *builder) finish(failed bool) {
 func (b *builder) fail(msg string) {
 	if msg = strings.TrimSpace(msg); msg != "" && b.err == "" {
 		b.err = clip(msg, 1000)
+		if limitText.MatchString(b.err) {
+			b.limited = true
+			if b.resetsAt == 0 {
+				b.resetsAt = resetIn(b.err, time.Now())
+			}
+		}
 	}
 }
 
@@ -139,6 +151,8 @@ func parserFor(cli string) parser {
 		return &codexParser{}
 	case "gemini":
 		return &geminiParser{}
+	case "antigravity":
+		return &agyParser{step: -1}
 	}
 	return &claudeParser{}
 }
@@ -166,6 +180,9 @@ func textOf(raw json.RawMessage) string {
 	if json.Unmarshal(raw, &obj) == nil {
 		if c, ok := obj["content"]; ok {
 			return textOf(c)
+		}
+		if m, ok := obj["message"]; ok { // an error
+			return textOf(m)
 		}
 	}
 	if len(raw) == 0 || string(raw) == "null" {
@@ -201,9 +218,15 @@ func (p *claudeParser) feed(line []byte, b *builder) {
 				IsError   bool            `json:"is_error"`
 			} `json:"content"`
 		} `json:"message"`
-		Result  string `json:"result"`
-		IsError bool   `json:"is_error"`
-		Error   string `json:"error"`
+		Result    string `json:"result"`
+		IsError   bool   `json:"is_error"`
+		Error     string `json:"error"`
+		APIError  string `json:"api_error"`
+		IsAPIErr  bool   `json:"is_api_error_message"`
+		RateLimit struct {
+			Status   string `json:"status"`
+			ResetsAt int64  `json:"resetsAt"` // unix seconds
+		} `json:"rate_limit_info"`
 	}
 	if json.Unmarshal(line, &ev) != nil {
 		return
@@ -218,7 +241,14 @@ func (p *claudeParser) feed(line []byte, b *builder) {
 			p.streamed = true
 			b.text(ev.Event.Delta.Text)
 		}
+	case "rate_limit_event":
+		if ev.RateLimit.Status == "rejected" {
+			b.resetsAt = ev.RateLimit.ResetsAt * 1000
+		}
 	case "assistant":
+		if ev.IsAPIErr {
+			return // the result says it again
+		}
 		for _, c := range ev.Message.Content {
 			switch c.Type {
 			case "text":
@@ -245,6 +275,7 @@ func (p *claudeParser) feed(line []byte, b *builder) {
 				msg = "the CLI stopped: " + ev.Subtype
 			}
 			b.fail(msg)
+			b.limited = b.limited || ev.APIError == "usage_limit_reached"
 		} else if !b.hasText() {
 			b.block(ev.Result)
 		}
@@ -380,6 +411,83 @@ func (p *geminiParser) feed(line []byte, b *builder) {
 	case "result":
 		if ev.Status == "error" {
 			b.fail(ev.Error.Message)
+		}
+	}
+}
+
+// agy --output-format stream-json
+type agyParser struct{ step int } // the step the last text came from
+
+func (p *agyParser) feed(line []byte, b *builder) {
+	var ev struct {
+		Event        string `json:"event"`
+		Conversation string `json:"conversation_id"`
+		Step         struct {
+			Index int    `json:"step_index"`
+			State string `json:"state"`
+			Type  string `json:"step_type"`
+			Text  string `json:"text_delta"`
+			Tool  struct {
+				Name       string          `json:"name"`
+				Parameters json.RawMessage `json:"parameters"`
+				Output     json.RawMessage `json:"output"`
+				Error      json.RawMessage `json:"error"`
+			} `json:"tool_info"`
+		} `json:"step_update"`
+		Result struct {
+			Status   string `json:"status"`
+			Response string `json:"response"`
+			Error    string `json:"error"`
+		} `json:"result"`
+	}
+	if json.Unmarshal(line, &ev) != nil {
+		return
+	}
+	switch ev.Event {
+	case "init":
+		b.session = ev.Conversation
+	case "step_update":
+		st := ev.Step
+		switch st.Type {
+		case "agent_response":
+			if st.Text == "" {
+				return
+			}
+			if p.step != st.Index {
+				p.step = st.Index
+				b.block(st.Text)
+				return
+			}
+			b.text(st.Text)
+		case "tool":
+			name, input := st.Tool.Name, st.Tool.Parameters
+			if name == "call_mcp_tool" { // Brine's tools, called by name
+				var c struct {
+					Tool string          `json:"ToolName"`
+					Args json.RawMessage `json:"Arguments"`
+				}
+				if json.Unmarshal(input, &c) == nil && c.Tool != "" {
+					name, input = c.Tool, c.Args
+				}
+			}
+			id := "step-" + strconv.Itoa(st.Index)
+			b.toolStart(id, name, compact(input))
+			switch st.State {
+			case "DONE":
+				b.toolEnd(id, textOf(st.Tool.Output), false)
+			case "ERROR":
+				b.toolEnd(id, textOf(st.Tool.Error), true)
+			}
+		}
+	case "result":
+		if ev.Result.Status == "ERROR" {
+			msg := ev.Result.Error
+			if msg == "" {
+				msg = "the CLI stopped"
+			}
+			b.fail(msg)
+		} else if !b.hasText() {
+			b.block(ev.Result.Response)
 		}
 	}
 }

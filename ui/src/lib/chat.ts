@@ -6,7 +6,7 @@ import { useFeed, useFeedEvent } from "./feed";
 import type { Session } from "./sessions";
 
 /** "local" is Claude Code with a local model (local AI, beta). */
-export type ChatCLI = "claude" | "codex" | "gemini" | "local";
+export type ChatCLI = "claude" | "codex" | "gemini" | "antigravity" | "local";
 
 export interface ChatPart {
   /** file: something the person attached; only its name is kept. */
@@ -25,6 +25,11 @@ export interface ChatMessage {
   role: "user" | "assistant";
   parts: ChatPart[];
   error?: string;
+  /** Which CLI wrote this reply (absent in old ones). */
+  cli?: ChatCLI;
+  /** It stopped at the CLI's usage limit, until resets_at (unix ms) if known. */
+  limited?: boolean;
+  resets_at?: number;
   created_at: number;
 }
 
@@ -40,7 +45,8 @@ export interface ChatThread {
 
 export interface ChatOverview {
   enabled: boolean;
-  clis: { id: ChatCLI; name: string; connected: boolean }[];
+  /** limited: at its usage limit, until resets_at (unix ms) if known. */
+  clis: { id: ChatCLI; name: string; connected: boolean; limited?: boolean; resets_at?: number }[];
   default: ChatCLI | "";
   threads: ChatThread[];
   running: string[];
@@ -71,6 +77,13 @@ export const chatApi = {
       text,
       ...(thread ? { thread } : {}),
       ...(cli ? { cli } : {}),
+      ...(files.length ? { files } : {}),
+      ...(model ? { model } : {}),
+    }),
+  /** Goes on with the last message through another CLI. */
+  continue: (id: string, cli: ChatCLI, files: string[] = [], model?: string) =>
+    send<{ thread: ChatThread; assistant: ChatMessage }>("POST", `/api/v1/chat/${encodeURIComponent(id)}/continue`, {
+      cli,
       ...(files.length ? { files } : {}),
       ...(model ? { model } : {}),
     }),

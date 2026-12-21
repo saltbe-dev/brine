@@ -103,6 +103,10 @@ exactly this: the agent marks it **blocked** in the plan, with the approval card
 
 ### 5. Usage limit pause and resume (later)
 
+Brine's own chat does more by now: it recognizes the limit and asks which other connected
+account to go on with (`internal/chat/limit.go`, `handoff.go`). What follows is about the
+coding sessions.
+
 Brine has no reliable usage number for the CLIs' subscriptions. A first version could watch
 the sessions' screens for each CLI's "limit reached" message, pause, and retry at the time
 the message gives. That depends on the CLIs' wording, so it is left for a separate proposal.

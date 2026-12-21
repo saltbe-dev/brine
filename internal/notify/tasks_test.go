@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/LucasUltremare/brine/internal/chat"
 	"github.com/LucasUltremare/brine/internal/events"
 	"github.com/LucasUltremare/brine/internal/session"
 	"github.com/LucasUltremare/brine/internal/store"
@@ -52,5 +53,12 @@ func TestTaskSessionAttentionIsQuiet(t *testing.T) {
 	e.Data = session.AttentionEvent{ID: "s-9", Name: "api-3", State: "done", CreatedBy: "user"}
 	if _, _, ok := MessageFor(e); !ok {
 		t.Fatal("a user's session stopped pushing")
+	}
+}
+
+func TestUsageLimitPush(t *testing.T) {
+	m, _, ok := MessageFor(events.Event{Type: chat.EventLimit, Data: chat.LimitEvent{Thread: "th-1", CLI: "claude"}})
+	if !ok || m.URL != "/brine/c/th-1" || !strings.Contains(m.Body, "Claude Code reached its usage limit") {
+		t.Fatalf("%+v %v", m, ok)
 	}
 }
