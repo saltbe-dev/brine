@@ -136,6 +136,15 @@ export function safePath(p: unknown): string {
   }
 }
 
+/**
+ * Whether an open frame stays in this state: the same Vicent keeps running
+ * (a pause too). Any other state (it fell, or starts again) means a new
+ * frame once it is ready, since the old page lost its connections.
+ */
+export function keepsFrame(state: string | undefined): boolean {
+  return state === "ready" || state === "paused";
+}
+
 /** A message from Vicent's interface (the contract allows only these two). */
 export type VicentMessage = { kind: "ready" } | { kind: "route"; path: string };
 

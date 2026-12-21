@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.stubGlobal("window", { addEventListener: () => {} });
-const { merge, pathFromLocation, readVicentMessage, routeFor, routeMessage, safePath, vicentMessage } =
+const { keepsFrame, merge, pathFromLocation, readVicentMessage, routeFor, routeMessage, safePath, vicentMessage } =
   await import("./vicent");
 
 describe("Vicent's address in Brine's", () => {
@@ -75,5 +75,14 @@ describe("status", () => {
     expect(vicentMessage("view-only").action).toBeUndefined();
     for (const s of ["preparing", "resuming", "paused", "cloudflare", "unavailable", "old-image"])
       expect(vicentMessage(s).text).not.toBe("");
+  });
+});
+
+describe("keepsFrame", () => {
+  it("keeps the frame only while the same Vicent runs", () => {
+    expect(keepsFrame("ready")).toBe(true);
+    expect(keepsFrame("paused")).toBe(true);
+    for (const s of ["unresponsive", "resuming", "preparing", "off", "failed", "no-memory", undefined])
+      expect(keepsFrame(s)).toBe(false);
   });
 });

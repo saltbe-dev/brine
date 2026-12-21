@@ -138,6 +138,9 @@ type Config struct {
 	IdleAfter time.Duration
 	// HealthTimeout bounds the wait for a new start to answer (default 90 s).
 	HealthTimeout time.Duration
+	// WatchEvery: how often a Vicent in use is checked to still answer, so
+	// an open tab learns within seconds that it fell (default 3 s).
+	WatchEvery time.Duration
 }
 
 // MinFreeMemory is what a start needs free on this computer.
@@ -155,6 +158,7 @@ type Manager struct {
 	rel     releaseCache
 	open    int
 	last    time.Time
+	misses  int // health checks failed in a row while in use
 
 	startMu  sync.Mutex  // one start at a time
 	starting atomic.Bool // a Start is running in the background
@@ -177,6 +181,9 @@ func New(cfg Config) *Manager {
 	}
 	if cfg.HealthTimeout == 0 {
 		cfg.HealthTimeout = 90 * time.Second
+	}
+	if cfg.WatchEvery == 0 {
+		cfg.WatchEvery = 3 * time.Second
 	}
 	m := &Manager{cfg: cfg, state: StateOff, last: time.Now()}
 	if leftovers, _ := filepath.Glob(filepath.Join(m.Dir(), ".install-*")); len(leftovers) > 0 {

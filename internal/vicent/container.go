@@ -443,17 +443,52 @@ func (m *Manager) busy(ctx context.Context) bool {
 
 // Run pauses Vicent when nobody has used it for IdleAfter and it is not at
 // work; when its files changed meanwhile (an update), its container goes,
-// to be made again with them on the next open.
+// to be made again with them on the next open. While it is in use, it is
+// watched every WatchEvery.
 func (m *Manager) Run(ctx context.Context, every time.Duration) {
 	t := time.NewTicker(every)
 	defer t.Stop()
+	w := time.NewTicker(m.cfg.WatchEvery)
+	defer w.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+			m.idleCheck(ctx)
+		case <-w.C:
+			m.watch(ctx)
 		}
-		m.idleCheck(ctx)
+	}
+}
+
+// watch notices when Vicent falls while in use: its container gone or
+// stopped, or Vicent no longer answering. Two misses in a row (a few
+// seconds) make it "unresponsive", which the tab shows with Restart.
+func (m *Manager) watch(ctx context.Context) {
+	m.mu.Lock()
+	inUse := m.state == StateReady && (m.open > 0 || time.Since(m.last) < m.cfg.IdleAfter)
+	m.mu.Unlock()
+	if !inUse || !m.startMu.TryLock() {
+		return
+	}
+	defer m.startMu.Unlock()
+	ok := m.healthy(ctx)
+	m.mu.Lock()
+	if ok || m.state != StateReady {
+		m.misses = 0
+		m.mu.Unlock()
+		return
+	}
+	m.misses++
+	fell := m.misses >= 2
+	if fell {
+		m.misses = 0
+	}
+	m.mu.Unlock()
+	if fell && ctx.Err() == nil {
+		m.cfg.Log.Warn("vicent: stopped answering while in use")
+		m.setState(StateUnresponsive, "")
 	}
 }
 

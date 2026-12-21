@@ -14,6 +14,7 @@ import { navigate, usePath, type Route } from "../lib/router";
 import { formatBytes } from "../lib/sessions";
 import { FRAME_SANDBOX, readFrameMessage } from "../lib/preview";
 import {
+  keepsFrame,
   pathFromLocation,
   readVicentMessage,
   refreshVicent,
@@ -154,13 +155,15 @@ export function VicentHost({ route }: { route: Route }) {
     relink(at.current);
   }, [active, usable, state, src, relink]);
 
-  // Removed, or this device lost access: the frame goes.
+  // Removed, this device lost access, or Vicent fell or is starting again:
+  // the frame goes, and a new one opens once it is ready (the old page lost
+  // its connections). A pause keeps the same Vicent, and the frame.
   useEffect(() => {
-    if (!usable && src) {
+    if (src && (!usable || !keepsFrame(state))) {
       setSrc(null);
       setLoaded(false);
     }
-  }, [usable, src]);
+  }, [usable, state, src]);
 
   const origin = src ? new URL(src).origin : null;
 
@@ -217,7 +220,7 @@ export function VicentHost({ route }: { route: Route }) {
       title="Vicent"
       sandbox={FRAME_SANDBOX}
       referrerPolicy="no-referrer"
-      allow="clipboard-read; clipboard-write; fullscreen"
+      allow="clipboard-read; clipboard-write; fullscreen; web-share"
       aria-hidden={!show}
       tabIndex={show ? 0 : -1}
       onLoad={() => setLoaded(true)}

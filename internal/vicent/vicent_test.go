@@ -663,6 +663,83 @@ func TestBusyFromHealthz(t *testing.T) {
 	}
 }
 
+// A Vicent in use that falls (its container removed or stopped, or Vicent
+// itself gone) is noticed within a few seconds, and Restart brings it back.
+func TestWatchNoticesAFall(t *testing.T) {
+	h := newHarness(t, "amd64", nil)
+	h.rel.release(t, "1.0.0", "amd64")
+	h.install(t)
+	waitState(t, h.m, StateReady)
+	ctx := context.Background()
+	curls := func() int {
+		h.be.mu.Lock()
+		defer h.be.mu.Unlock()
+		n := 0
+		for _, a := range h.be.execs {
+			if a[0] == "curl" {
+				n++
+			}
+		}
+		return n
+	}
+	end := h.m.Track() // the tab is open
+
+	// One miss is not a fall.
+	h.be.mu.Lock()
+	h.be.healthy = false
+	h.be.mu.Unlock()
+	h.m.watch(ctx)
+	if h.m.getState() != StateReady {
+		t.Fatal("one missed check made it unresponsive")
+	}
+	h.be.mu.Lock()
+	h.be.healthy = true
+	h.be.mu.Unlock()
+	h.m.watch(ctx)
+	h.m.watch(ctx)
+	if h.m.getState() != StateReady {
+		t.Fatal("misses that were not in a row counted")
+	}
+
+	// Its container goes (docker rm, a crash, a reboot of the runtime).
+	_ = h.be.Remove(ctx, h.m.Container())
+	h.m.watch(ctx)
+	h.m.watch(ctx)
+	if h.m.getState() != StateUnresponsive {
+		t.Fatalf("state %s after the container went", h.m.getState())
+	}
+	if err := h.m.Restart(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if h.m.getState() != StateReady || h.be.state[h.m.Container()] != "running" {
+		t.Fatalf("restart: %s %v", h.m.getState(), h.be.state)
+	}
+
+	// Vicent stops in a running container.
+	h.be.mu.Lock()
+	h.be.running = false
+	h.be.mu.Unlock()
+	h.m.watch(ctx)
+	h.m.watch(ctx)
+	if h.m.getState() != StateUnresponsive {
+		t.Fatalf("state %s after Vicent stopped", h.m.getState())
+	}
+	if err := h.m.Restart(ctx); err != nil || h.m.getState() != StateReady {
+		t.Fatalf("restart: %v %s", err, h.m.getState())
+	}
+
+	// Not in use: not asked.
+	end()
+	h.m.mu.Lock()
+	h.m.last = time.Now().Add(-time.Hour)
+	h.m.mu.Unlock()
+	before := curls()
+	h.m.watch(ctx)
+	if curls() != before {
+		t.Fatal("an idle Vicent was checked")
+	}
+}
+
 func TestStartStates(t *testing.T) {
 	h := newHarness(t, "amd64", nil)
 	h.rel.release(t, "1.0.0", "amd64")
