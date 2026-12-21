@@ -64,6 +64,7 @@ func TestViewOnlyDevice(t *testing.T) {
 		{"POST", "/api/v1/sessions/one/files"},
 		{"POST", "/api/v1/sessions/one/input"},
 		{"POST", "/api/v1/chat/files"},
+		{"POST", "/api/v1/chat/x/continue"},
 		{"DELETE", "/api/v1/sessions/one/shells/sh-1"},
 		{"POST", "/api/v1/pair/code"},
 		{"DELETE", "/api/v1/devices/d-x"},

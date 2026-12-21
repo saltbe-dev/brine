@@ -2099,6 +2099,34 @@ body {
   flex: none;
   color: var(--danger);
 }
+.chat-limit {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--r-md);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--t2);
+  background: rgb(251 191 36 / 0.06);
+  border: 1px solid rgb(251 191 36 / 0.25);
+  animation: pop-in var(--dur-fast) var(--ease-out) both;
+}
+.chat-limit b {
+  font-weight: 500;
+  color: var(--t1);
+}
+.chat-limit svg {
+  margin-top: 3px;
+  flex: none;
+}
+.chat-limit .btn svg {
+  margin-top: 0;
+}
+.chat-limit .dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+}
 .composer {
   border-radius: 22px;
   background: linear-gradient(180deg, color-mix(in srgb, var(--surface) 92%, white), var(--surface));

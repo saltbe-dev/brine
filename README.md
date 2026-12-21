@@ -117,8 +117,9 @@ New on GitHub**, or `brine project create NAME [--owner ORG] [--account github-I
 You choose the account, the owner (the account or one of its organizations) and who can see it
 (private by default). It starts with a README and becomes a project right away.
 
-Brine's own chat uses Claude Code, Codex or Gemini CLI, or (beta, experimental) Claude Code with
-a local model.
+Brine's own chat uses Claude Code, Codex, Gemini CLI or Antigravity, or (beta, experimental)
+Claude Code with a local model. When the account it talks through reaches its usage limit, Brine
+asks which of the others to go on with, and hands it the conversation.
 
 **Local AI (beta)** ([design notes](docs/local-ai.md)). Settings → Local AI manages models in [Ollama](https://ollama.com)
 on this computer. A session with the **Local (beta)** agent runs Claude Code with one of

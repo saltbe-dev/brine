@@ -142,6 +142,14 @@ type repoData struct {
 	Kind      string `json:"kind"`
 }
 
+// limitData mirrors chat.LimitEvent.
+type limitData struct {
+	Thread string `json:"thread"`
+	CLI    string `json:"cli"`
+}
+
+var cliNames = map[string]string{"claude": "Claude Code", "codex": "Codex", "gemini": "Gemini CLI", "antigravity": "Antigravity"}
+
 type approvalData struct {
 	ID     string `json:"id"`
 	Action string `json:"action"`
@@ -200,6 +208,13 @@ func MessageFor(e events.Event) (Message, string, bool) {
 		}
 		return Message{Title: u.Project + ": " + u.Branch + " has new commits", Body: "New commits on the remote.",
 			URL: "/", Tag: "r:" + u.ProjectID + ":" + u.Branch}, "", true
+	case "chat.limit":
+		var l limitData
+		if json.Unmarshal(raw, &l) != nil || l.Thread == "" || cliNames[l.CLI] == "" {
+			return Message{}, "", false
+		}
+		return Message{Title: "Brine stopped: usage limit", Body: cliNames[l.CLI] + " reached its usage limit. Choose what to go on with.",
+			URL: "/brine/c/" + url.PathEscape(l.Thread), Tag: "l:" + l.Thread}, "", true
 	case "approval.requested":
 		var a approvalData
 		if json.Unmarshal(raw, &a) != nil || a.ID == "" {

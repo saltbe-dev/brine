@@ -68,7 +68,7 @@ export function AgentPanel({ onError }: { onError: (m: string) => void }) {
         <h3 className="mt-4 text-[18px] font-medium tracking-tight text-[var(--t1)]">Ask Brine</h3>
         <p className="sub mt-1 max-w-[560px] text-[13px]">
           Brine's own chat. It starts sessions, gives them tasks, watches them and publishes their branches, through
-          whichever of Claude Code, Codex or Gemini CLI you connected. It has a shell of its own too.
+          whichever of Claude Code, Codex, Gemini CLI or Antigravity you connected. It has a shell of its own too.
         </p>
         <div className="mt-4 flex flex-wrap gap-2">
           <button type="button" className="btn primary" disabled={!info?.mcp_enabled} onClick={ask}>

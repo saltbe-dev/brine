@@ -22,6 +22,10 @@ type chatCLI struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
 	Connected bool   `json:"connected"`
+	// Limited: its account is at the usage limit, until ResetsAt (unix ms;
+	// 0 when the CLI did not say).
+	Limited  bool  `json:"limited,omitempty"`
+	ResetsAt int64 `json:"resets_at,omitempty"`
 }
 
 type chatOverview struct {
@@ -35,9 +39,15 @@ type chatOverview struct {
 func (s *Server) getChat(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	out := chatOverview{Enabled: s.Chat != nil && s.M.AgentEnabled(), Threads: []store.ChatThread{}, Running: []string{}}
-	names := map[string]string{"claude": "Claude Code", "codex": "Codex", "gemini": "Gemini CLI"}
-	for _, id := range []string{"claude", "codex", "gemini"} {
+	names := map[string]string{"claude": "Claude Code", "codex": "Codex", "gemini": "Gemini CLI", "antigravity": "Antigravity"}
+	limits, err := s.M.Store().ChatLimits(ctx, time.Now())
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	for _, id := range session.ChatCLIs() {
 		c := chatCLI{ID: id, Name: names[id]}
+		c.ResetsAt, c.Limited = limits[id]
 		if s.Accounts != nil {
 			c.Connected = s.Accounts.Connected(ctx, id)
 		}
@@ -89,6 +99,29 @@ func (s *Server) postChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sent, err := s.Chat.SendModel(r.Context(), req.Thread, req.CLI, req.Model, req.Text, req.Files...)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, 200, sent)
+}
+
+// continueChat moves a conversation to another CLI, which carries on with the
+// last message.
+func (s *Server) continueChat(w http.ResponseWriter, r *http.Request) {
+	if !s.needChat(w) {
+		return
+	}
+	var req struct {
+		CLI   string   `json:"cli"`
+		Model string   `json:"model"`
+		Files []string `json:"files"`
+	}
+	if err := decode(r, &req); err != nil {
+		writeErr(w, err)
+		return
+	}
+	sent, err := s.Chat.Continue(r.Context(), r.PathValue("id"), req.CLI, req.Model, req.Files...)
 	if err != nil {
 		writeErr(w, err)
 		return

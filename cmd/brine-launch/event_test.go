@@ -78,7 +78,7 @@ func TestWithMCP(t *testing.T) {
 		t.Fatalf("claude: %q", a)
 	}
 	c := withMCP("codex", "http://h:1/mcp", []string{"codex"})
-	if len(c) != 7 || c[2] != `mcp_servers.brine.url="http://h:1/mcp"` {
+	if len(c) != 11 || c[2] != `mcp_servers.brine.url="http://h:1/mcp"` {
 		t.Fatalf("codex: %q", c)
 	}
 	os.MkdirAll(filepath.Join(home, ".gemini"), 0o700)

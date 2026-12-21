@@ -10,6 +10,8 @@
 //	brine-launch send [--enter] [--key K]...  paste stdin into the CLI, then press keys
 //	brine-launch event SOURCE [JSON]        called by CLI hooks: record whether the
 //	                                        CLI is working, waiting or done
+//	brine-launch mcp                        Brine's MCP server on stdin and stdout, for the
+//	                                        Antigravity CLI (antigravity.go)
 //	brine-launch protocol                   print the protocol this launcher speaks
 //	brine-launch ports                      list the ports a web server listens on (JSON)
 //	brine-launch dial --port N              join stdin/stdout to a port on loopback
@@ -43,7 +45,8 @@ import (
 // session.LauncherProtocol.
 //
 //	1  chat --file (attachments), chat --cli local --llm-url --model
-const protocol = 1
+//	2  chat --cli antigravity; Codex may use Brine's tools in the chat
+const protocol = 2
 
 const (
 	tmuxConf = "/etc/brine/tmux.conf"
@@ -95,6 +98,8 @@ func main() {
 		err = chatCmd(os.Args[2:])
 	case "chat-stop":
 		err = chatStopCmd(os.Args[2:])
+	case "mcp":
+		err = mcpCmd(os.Stdin, os.Stdout)
 	case "protocol":
 		fmt.Println(protocol)
 		return
@@ -122,7 +127,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: brine-launch init | start --cli NAME | wait-output [--timeout D] | capture [--lines N] | chat --cli NAME --thread ID [--file PATH]... | chat-stop --thread ID | protocol | ports | dial --port N | app start|status|stop --name NAME")
+	fmt.Fprintln(os.Stderr, "usage: brine-launch init | start --cli NAME | wait-output [--timeout D] | capture [--lines N] | chat --cli NAME --thread ID [--file PATH]... | chat-stop --thread ID | mcp | protocol | ports | dial --port N | app start|status|stop --name NAME")
 	os.Exit(2)
 }
 

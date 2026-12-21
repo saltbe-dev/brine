@@ -59,6 +59,9 @@ func buildInput(cli, text string, files []string) (chatInput, error) {
 	var in chatInput
 	if len(files) == 0 {
 		in.stdin = text
+		if cli == "antigravity" {
+			in.stdin = agyInput(text)
+		}
 		return in, nil
 	}
 	var notes, inline strings.Builder
@@ -102,7 +105,12 @@ func buildInput(cli, text string, files []string) (chatInput, error) {
 		fmt.Fprintf(&notes, "- %s (%s)\n", f, how)
 	}
 	full := strings.TrimSpace(text + "\n\nAttached files, kept only until you answer. To hand one to a session, call give_file with its path:\n" + notes.String() + inline.String())
-	if cli != "claude" {
+	switch cli {
+	case "claude":
+	case "antigravity":
+		in.stdin = agyInput(full)
+		return in, nil
+	default:
 		in.stdin = full
 		return in, nil
 	}

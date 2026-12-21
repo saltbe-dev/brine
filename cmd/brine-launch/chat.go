@@ -14,10 +14,11 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 )
 
 // Brine's chat runs each turn as one non-interactive call of the official CLI
-// (claude -p, codex exec, gemini -p) with machine-readable output, which the
+// (claude -p, codex exec, gemini -p, agy) with machine-readable output, which the
 // daemon renders as a chat. Every conversation has its own folder under
 // chatRoot, so each CLI keeps (and resumes) its own history there.
 //
@@ -81,9 +82,12 @@ func readChatInput(r io.Reader) (map[string]string, string, error) {
 	return secrets, text, nil
 }
 
+// cliSessionRe is an id a CLI gave its own conversation.
+var cliSessionRe = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]{0,79}$`)
+
 // chatArgv builds the CLI call for one turn. resume is "" for the first turn;
-// for Codex it is the thread id Codex reported, for the others any non-empty
-// value.
+// for Codex and Antigravity it is the id they reported, for the others any
+// non-empty value.
 func chatArgv(cli, thread, resume, mcpURL string) ([]string, error) {
 	switch cli {
 	case "claude":
@@ -108,12 +112,10 @@ func chatArgv(cli, thread, resume, mcpURL string) ([]string, error) {
 			// only talks and works through Brine's own tools.
 			"-c", "mcp_servers." + browserServer + ".enabled=false"}
 		if mcpURL != "" {
-			opts = append(opts,
-				"-c", "mcp_servers.brine.url="+strconv.Quote(mcpURL),
-				"-c", `mcp_servers.brine.bearer_token_env_var="BRINE_MCP_TOKEN"`)
+			opts = append(opts, codexMCP(mcpURL)...)
 		}
 		if resume != "" {
-			if !regexp.MustCompile(`^[A-Za-z0-9_-]{1,80}$`).MatchString(resume) {
+			if !cliSessionRe.MatchString(resume) {
 				return nil, errors.New("bad codex thread id")
 			}
 			return append(append([]string{"codex", "exec", "resume"}, opts...), resume, "-"), nil
@@ -128,8 +130,17 @@ func chatArgv(cli, thread, resume, mcpURL string) ([]string, error) {
 			return append(a, "--resume", "latest"), nil // this conversation's folder holds only its own history
 		}
 		return append(a, "--session-id", thread), nil
+	case "antigravity":
+		a := []string{"agy", "--input-format", "stream-json", "--output-format", "stream-json"}
+		if resume != "" {
+			if !cliSessionRe.MatchString(resume) {
+				return nil, errors.New("bad antigravity conversation id")
+			}
+			a = append(a, "--conversation", resume)
+		}
+		return a, nil
 	}
-	return nil, fmt.Errorf("the chat runs claude, codex or gemini, not %q", cli)
+	return nil, fmt.Errorf("the chat runs claude, codex, gemini or antigravity, not %q", cli)
 }
 
 func chatPIDFile(thread string) string { return "/tmp/brine-chat-" + thread + ".pid" }
@@ -145,11 +156,11 @@ type chatFlags struct {
 func parseChat(args []string) (chatFlags, error) {
 	var o chatFlags
 	fs := flag.NewFlagSet("chat", flag.ContinueOnError)
-	fs.StringVar(&o.cli, "cli", "", "claude | codex | gemini | local")
+	fs.StringVar(&o.cli, "cli", "", "claude | codex | gemini | antigravity | local")
 	fs.StringVar(&o.thread, "thread", "", "conversation id (UUID)")
 	fs.StringVar(&o.llmURL, "llm-url", "", "--cli local: Brine's model proxy")
 	fs.StringVar(&o.model, "model", "", "--cli local: the model")
-	fs.StringVar(&o.resume, "resume", "", "continue the conversation (Codex: its thread id)")
+	fs.StringVar(&o.resume, "resume", "", "continue the conversation (Codex, Antigravity: their id for it)")
 	fs.Var(&o.files, "file", "a file attached to the message (repeatable); removed when the turn ends")
 	if err := fs.Parse(args); err != nil {
 		return o, err
@@ -169,7 +180,14 @@ func chatCmd(args []string) error {
 		return err
 	}
 	cli, thread, llmURL, model, resume, files := &o.cli, &o.thread, &o.llmURL, &o.model, &o.resume, o.files
-	defer files.remove()
+	remove := []string{}
+	cleanup := func() {
+		files.remove()
+		for _, p := range remove {
+			_ = os.RemoveAll(p)
+		}
+	}
+	defer cleanup()
 	secrets, text, err := readChatInput(os.Stdin)
 	if err != nil {
 		return err
@@ -235,6 +253,27 @@ func chatCmd(args []string) error {
 	for k, v := range secrets {
 		env = append(env, k+"="+v)
 	}
+	agyLog := ""
+	if *cli == "antigravity" {
+		_, apiKey := secrets["GEMINI_API_KEY"]
+		if os.Getenv("BRINE_MCP_URL") != "" {
+			if err := agyMCP(); err != nil {
+				return err
+			}
+		}
+		agyLog = filepath.Join(os.TempDir(), "brine-agy-"+*thread+".log")
+		_ = os.Remove(agyLog)
+		remove = append(remove, agyLog)
+		argv = append(argv, "--settings", agySettings(apiKey), "--log-file", agyLog)
+		if !apiKey {
+			var xdg string
+			if argv, xdg, err = agyKeyring(*thread, argv); err != nil {
+				return err
+			}
+			remove = append(remove, xdg)
+			env = append(env, "XDG_RUNTIME_DIR="+xdg)
+		}
+	}
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = dir
 	cmd.Env = env
@@ -246,11 +285,20 @@ func chatCmd(args []string) error {
 		return err
 	}
 	_ = os.WriteFile(chatPIDFile(*thread), []byte(strconv.Itoa(cmd.Process.Pid)), 0o600)
+	done := make(chan struct{})
+	if agyLog != "" {
+		pid := cmd.Process.Pid
+		go watchAgyQuota(agyLog, 2*time.Second, done, func() {
+			fmt.Println(agyQuotaResult)
+			_ = syscall.Kill(-pid, syscall.SIGTERM)
+		})
+	}
 	err = cmd.Wait()
+	close(done)
 	_ = os.Remove(chatPIDFile(*thread))
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
-		files.remove() // os.Exit skips the deferred one
+		cleanup() // os.Exit skips the deferred one
 		os.Exit(ee.ExitCode())
 	}
 	return err
