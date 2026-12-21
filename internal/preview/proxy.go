@@ -51,6 +51,11 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "forbidden host", http.StatusForbidden)
 		return
 	}
+	if isApp && !frames && s.appPrivateFor(r) {
+		// Only Brine's server calls the app there (DialApp), never a browser.
+		http.NotFound(w, r)
+		return
+	}
 	if r.URL.Path == EnterPath {
 		s.enter(w, r, pport, hostname)
 		return

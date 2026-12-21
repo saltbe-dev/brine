@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"path"
 	"strings"
 	"time"
 
@@ -56,6 +57,10 @@ type App struct {
 	Headers      AppHeaders
 	// MaxConns bounds the app's connections (0: MaxConnsPerSession).
 	MaxConns int
+	// Private is a path on the interface's port only Brine's server may
+	// call ("/api/brine"): a browser asking for it, or anything under it,
+	// gets 404.
+	Private string
 }
 
 // AppHeaders are the names of the headers the proxy sets for an app.
@@ -301,4 +306,48 @@ func isUpgrade(r *http.Request) bool {
 		}
 	}
 	return false
+}
+
+// appPrivateFor reports whether r asks for the app's private path, however it
+// is spelled: case, dots, doubled or encoded slashes.
+func (s *Service) appPrivateFor(r *http.Request) bool {
+	priv := strings.ToLower(s.app().Private)
+	if priv == "" {
+		return false
+	}
+	for _, raw := range []string{r.URL.Path, r.URL.RawPath, r.RequestURI} {
+		if raw == "" {
+			continue
+		}
+		p := raw
+		if i := strings.IndexAny(p, "?#"); i >= 0 {
+			p = p[:i]
+		}
+		for range 3 {
+			u, err := url.PathUnescape(p)
+			if err != nil || u == p {
+				break
+			}
+			p = u
+		}
+		p = strings.ToLower(path.Clean("/" + strings.ReplaceAll(p, "\\", "/")))
+		if p == priv || strings.HasPrefix(p, priv+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// DialApp opens a connection to the app's interface in its container, for
+// Brine's own calls to it. It wakes the app; an *Error says why it cannot.
+func (s *Service) DialApp(ctx context.Context) (net.Conn, error) {
+	a := s.app()
+	if a == nil {
+		return nil, stateErr(StateUnavailable, 0)
+	}
+	x, err := s.appSession(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.dial(ctx, x, a.UICPort)
 }

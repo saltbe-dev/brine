@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -133,6 +134,7 @@ func newAppHarness(t *testing.T) *appHarness {
 		Headers: AppHeaders{Secret: "X-Vicent-Embed", ParentOrigin: "X-Vicent-Parent-Origin",
 			UIOrigin: "X-Vicent-UI-Origin", PreviewOrigin: "X-Vicent-Preview-Origin"},
 		MaxConns: 24,
+		Private:  "/api/brine",
 	}
 	h.s = New(cfg)
 	for _, l := range ls {
@@ -642,5 +644,44 @@ func TestAppInterfaceRuleByContext(t *testing.T) {
 		if got := ah.s.appCrossSite(r, false); got != c.refused {
 			t.Errorf("%+v: refused=%v", c, got)
 		}
+	}
+}
+
+// Vicent's /api/brine is Brine's server's alone: a browser gets 404 however
+// it spells the path, and the frames' port (the project's own) is not
+// concerned. Brine's server reaches it through DialApp.
+func TestAppPrivatePath(t *testing.T) {
+	ah := newAppHarness(t)
+	c := ah.browser("owner")
+	ah.enter(c, Viewer{Owner: true}, "/")
+	for _, p := range []string{"/api/brine", "/api/brine/projects", "/API/Brine", "/.//api//brine", "/api/./brine/projects/p1/bundle",
+		"/x/../api/brine", "/api%2Fbrine", "/api/%62rine", "/api/brine?x=1", "/api/brine/"} {
+		for _, hdr := range [][]string{{"X-Vicent-Embed", ah.secret}, nil} {
+			req, _ := http.NewRequest("GET", ah.ui+"/", nil)
+			req.URL.Opaque = p
+			for i := 0; i+1 < len(hdr); i += 2 {
+				req.Header.Set(hdr[i], hdr[i+1])
+			}
+			resp, err := c.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if resp.StatusCode != 404 || strings.Contains(string(body), "api") {
+				t.Errorf("%s: %d %q", p, resp.StatusCode, body)
+			}
+		}
+	}
+	// Brine's own call.
+	conn, err := ah.s.DialApp(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	fmt.Fprintf(conn, "GET /api/brine HTTP/1.1\r\nHost: 127.0.0.1:7633\r\nX-Vicent-Embed: %s\r\nConnection: close\r\n\r\n", ah.secret)
+	b, _ := io.ReadAll(conn)
+	if !strings.HasPrefix(string(b), "HTTP/1.1 200") || !strings.Contains(string(b), `{"api":1}`) {
+		t.Fatalf("DialApp: %q", b)
 	}
 }
