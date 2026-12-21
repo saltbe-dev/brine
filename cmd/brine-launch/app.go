@@ -29,7 +29,8 @@ const appSession = "app"
 const appBinDir = "/opt/vicent/bin"
 
 // appRunDir holds the app's per-run secret: in /tmp, which is memory, and
-// emptied whenever the container stops. A variable for the tests.
+// emptied whenever the container stops. The folder is the app's user's own,
+// so Vicent deletes the file once it has read it. A variable for the tests.
 var appRunDir = "/tmp/brine-app"
 
 // appSecrets are what an app may receive on stdin: the Claude account and

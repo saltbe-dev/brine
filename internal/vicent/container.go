@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -341,9 +342,28 @@ func (m *Manager) waitHealthy(ctx context.Context) error {
 }
 
 func (m *Manager) healthy(ctx context.Context) bool {
+	h, ok := m.health(ctx)
+	return ok && h.OK
+}
+
+// health is GET /healthz: {"ok":true,"busy":bool}. Busy is nil when Vicent
+// does not say (an older Vicent).
+type health struct {
+	OK   bool  `json:"ok"`
+	Busy *bool `json:"busy"`
+}
+
+func (m *Manager) health(ctx context.Context) (health, bool) {
 	r, err := m.cfg.Backend.Exec(ctx, m.Container(),
 		[]string{"curl", "-fsS", "-m", "3", fmt.Sprintf("http://127.0.0.1:%d/healthz", UIPort)}, env.ExecOpts{Timeout: 10 * time.Second})
-	return err == nil && r.Code == 0 && strings.Contains(string(r.Stdout), `"ok":true`)
+	if err != nil || r.Code != 0 {
+		return health{}, false
+	}
+	var h health
+	if json.Unmarshal(r.Stdout, &h) != nil {
+		return health{}, false
+	}
+	return h, true
 }
 
 // Secret is the running Vicent's secret ("" when it does not run).
@@ -397,9 +417,13 @@ func (m *Manager) Track() func() {
 	}
 }
 
-// busy reports whether Vicent is at work: Claude or ffmpeg running in its
+// busy reports whether Vicent is at work, as its /healthz says. A Vicent
+// that does not say is judged from outside: Claude or ffmpeg running in its
 // container, or its processor in use.
 func (m *Manager) busy(ctx context.Context) bool {
+	if h, ok := m.health(ctx); ok && h.Busy != nil {
+		return *h.Busy
+	}
 	r, err := m.cfg.Backend.Exec(ctx, m.Container(), []string{"ps", "-eo", "comm="}, env.ExecOpts{Timeout: 10 * time.Second})
 	if err != nil || r.Code != 0 {
 		return true // cannot tell: leave it be

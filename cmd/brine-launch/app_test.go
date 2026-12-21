@@ -8,6 +8,10 @@ import (
 )
 
 func TestAppEnv(t *testing.T) {
+	// The file lives in the container's /tmp, a tmpfs (internal/env).
+	if !strings.HasPrefix(appRunDir, "/tmp/") {
+		t.Fatalf("the secret's folder %q is not in /tmp", appRunDir)
+	}
 	appRunDir = filepath.Join(t.TempDir(), "run")
 	secret := strings.Repeat("s", 64)
 	base := []string{"HOME=/home/brine", "PATH=/usr/bin", "VICENT_LISTEN=0.0.0.0:80", "VICENT_EMBED_SECRET=leak", "TERM=xterm"}
@@ -47,7 +51,11 @@ func TestAppEnv(t *testing.T) {
 			t.Errorf("%s is %v", p, fi.Mode())
 		}
 	}
-	// A new run gets a new file.
+	// Vicent deletes the file once it has read it (its folder is the
+	// user's own); the next run gets a new file all the same.
+	if err := os.Remove(f); err != nil {
+		t.Fatalf("Vicent cannot delete its secret's file: %v", err)
+	}
 	if _, err := appEnv(apps["vicent"], base, map[string]string{"VICENT_EMBED_SECRET": strings.Repeat("t", 64)}); err != nil {
 		t.Fatal(err)
 	}

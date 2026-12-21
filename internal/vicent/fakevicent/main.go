@@ -4,8 +4,9 @@
 //
 //	VICENT_EMBEDDED=1 VICENT_LISTEN=... VICENT_PREVIEW_LISTEN=... VICENT_EMBED_SECRET_FILE=... fakevicent up
 //
+// The secret's file is deleted once read, before the ports open.
 // Interface (VICENT_LISTEN): everything needs X-Vicent-Embed (except GET
-// /healthz); changes need Origin = X-Vicent-UI-Origin; pages may be framed
+// /healthz, {"ok":true,"busy":false}); changes need Origin = X-Vicent-UI-Origin; pages may be framed
 // by X-Vicent-Parent-Origin only. Frames (VICENT_PREVIEW_LISTEN): framed by
 // X-Vicent-UI-Origin only. Both answer /echo (what reached them), /sse,
 // /ws (an echo), /video (Range), POST /upload (bytes and SHA-256).
@@ -47,7 +48,11 @@ func main() {
 		fmt.Fprintln(os.Stderr, "fakevicent only plays the embedded mode")
 		os.Exit(2)
 	}
+	// Read the secret, then delete its file before any port opens.
 	b, err := os.ReadFile(os.Getenv("VICENT_EMBED_SECRET_FILE"))
+	if err == nil {
+		err = os.Remove(os.Getenv("VICENT_EMBED_SECRET_FILE"))
+	}
 	secret := strings.TrimSpace(string(b))
 	if err != nil || len(secret) < 32 {
 		fmt.Fprintln(os.Stderr, "fakevicent: no embed secret")
@@ -81,7 +86,7 @@ func uiHandler(secret string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/healthz" && r.Method == http.MethodGet {
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = io.WriteString(w, `{"ok":true}`)
+			_, _ = io.WriteString(w, `{"ok":true,"busy":false}`)
 			return
 		}
 		got := r.Header.Get("X-Vicent-Embed")

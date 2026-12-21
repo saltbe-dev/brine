@@ -169,7 +169,8 @@ type fakeBackend struct {
 	cpu      float64
 	procs    string
 	healthy  bool
-	running  bool // Vicent runs in the container
+	busy     *bool // what /healthz says; nil: an older Vicent that does not say
+	running  bool  // Vicent runs in the container
 	launcher string
 }
 
@@ -215,6 +216,9 @@ func (f *fakeBackend) Exec(_ context.Context, name string, argv []string, o env.
 		return execx.Result{Stdout: []byte("started\n")}, nil
 	case "curl":
 		if f.healthy && f.running {
+			if f.busy != nil {
+				return execx.Result{Stdout: []byte(fmt.Sprintf(`{"ok":true,"busy":%t}`, *f.busy))}, nil
+			}
 			return execx.Result{Stdout: []byte(`{"ok":true}`)}, nil
 		}
 		return execx.Result{Code: 7}, nil
@@ -628,6 +632,34 @@ func TestPausesWhenIdleNeverAtWork(t *testing.T) {
 	h.m.idleCheck(ctx)
 	if h.m.getState() != StateUnresponsive {
 		t.Fatalf("state %s", h.m.getState())
+	}
+}
+
+// Vicent says whether it is at work in /healthz; that is what counts, and
+// what Brine sees from outside does not.
+func TestBusyFromHealthz(t *testing.T) {
+	h := newHarness(t, "amd64", nil)
+	h.rel.release(t, "1.0.0", "amd64")
+	h.install(t)
+	waitState(t, h.m, StateReady)
+	h.m.cfg.IdleAfter = time.Millisecond
+	ctx := context.Background()
+	yes, no := true, false
+
+	h.be.mu.Lock()
+	h.be.busy, h.be.procs, h.be.cpu = &yes, "vicent\n", 0
+	h.be.mu.Unlock()
+	time.Sleep(5 * time.Millisecond)
+	h.m.idleCheck(ctx)
+	if h.m.getState() != StateReady {
+		t.Fatal("paused while Vicent says it is busy")
+	}
+	h.be.mu.Lock()
+	h.be.busy, h.be.procs, h.be.cpu = &no, "vicent\nclaude\n", 40
+	h.be.mu.Unlock()
+	h.m.idleCheck(ctx)
+	if h.m.getState() != StatePaused {
+		t.Fatalf("not paused when Vicent says it is idle: %s", h.m.getState())
 	}
 }
 
