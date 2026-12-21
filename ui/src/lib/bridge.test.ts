@@ -1,0 +1,75 @@
+import { describe, expect, it, vi } from "vitest";
+import { ApiError } from "./api";
+
+vi.stubGlobal("window", { addEventListener: () => {} });
+const { applyNote, bridgeProblem, projectOfPath, readSendMessage, returnedMessage, stepStates, OPEN_STEPS } =
+  await import("./bridge");
+
+describe("readSendMessage", () => {
+  const win = {};
+  const ui = "https://brine.example:7436";
+  const ev = (data: unknown, origin = ui, source: unknown = win) => ({ data, origin, source });
+  it("reads Send to Brine from Vicent's frame only", () => {
+    expect(readSendMessage(ev({ vicentSend: { project: "p-1" } }), ui, win)).toBe("p-1");
+    expect(readSendMessage(ev({ vicentSend: { project: "p-1" } }, "https://evil.test"), ui, win)).toBeNull();
+    expect(readSendMessage(ev({ vicentSend: { project: "p-1" } }, ui, {}), ui, win)).toBeNull();
+    expect(readSendMessage(ev({ vicentSend: { project: "p-1" } }), null, win)).toBeNull();
+    for (const bad of ["", "../x", "a/b", "a".repeat(65), 7, null])
+      expect(readSendMessage(ev({ vicentSend: { project: bad } }), ui, win)).toBeNull();
+    expect(readSendMessage(ev({ vicent: "ready" }), ui, win)).toBeNull();
+    expect(readSendMessage(ev("vicentSend"), ui, win)).toBeNull();
+  });
+  it("answers with the contract's message", () => {
+    expect(returnedMessage("p-1")).toEqual({ vicentReturned: { project: "p-1" } });
+  });
+});
+
+describe("bridgeProblem", () => {
+  it("reads the code and what comes with it", () => {
+    const e = (body: unknown) => new ApiError("msg", 409, body);
+    expect(bridgeProblem(e({ code: "unsent", project: "p1", path: "/p/p1", files: ["a", 3] }))).toEqual({
+      code: "unsent",
+      project: "p1",
+      path: "/p/p1",
+      files: ["a"],
+    });
+    expect(bridgeProblem(e({ code: "settings", files: [{ name: ".env", vars: ["API_URL"] }, { x: 1 }] }))).toEqual({
+      code: "settings",
+      files: [{ name: ".env", vars: ["API_URL"] }],
+    });
+    expect(bridgeProblem(e({ code: "session-off", state: "paused" }))).toEqual({
+      code: "session-off",
+      state: "paused",
+    });
+    expect(bridgeProblem(e({ code: "old" }))).toEqual({ code: "old", message: "msg" });
+    expect(bridgeProblem(new Error("boom"))).toEqual({ code: "error", message: "boom" });
+  });
+});
+
+describe("reviews", () => {
+  const n = (project: string, state: "ready" | "accepted") => ({
+    project,
+    session: "s",
+    session_name: "web",
+    files: 2,
+    conflicts: 0,
+    by: "agent",
+    state,
+  });
+  it("keeps the ready ones", () => {
+    const a = applyNote([], n("p1", "ready"));
+    expect(a.map((r) => r.project)).toEqual(["p1"]);
+    expect(applyNote(applyNote(a, n("p2", "ready")), n("p1", "accepted")).map((r) => r.project)).toEqual(["p2"]);
+  });
+  it("finds the project in Vicent's address", () => {
+    expect(projectOfPath("/vicent/p/p-1")).toBe("p-1");
+    expect(projectOfPath("/vicent/p/p-1/x")).toBe("p-1");
+    expect(projectOfPath("/vicent/projects")).toBeNull();
+    expect(projectOfPath("/vicent/p/%2e%2e%2f")).toBeNull();
+    expect(projectOfPath("/vicent/p/%")).toBeNull();
+  });
+  it("shows the steps done and the one now", () => {
+    expect(stepStates(OPEN_STEPS, "copying")).toEqual(["done", "done", "now", "todo", "todo", "todo"]);
+    expect(stepStates(OPEN_STEPS, null)[0]).toBe("now");
+  });
+});

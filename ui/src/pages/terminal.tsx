@@ -375,7 +375,11 @@ function useShells(session: Session | undefined, onError: (m: string) => void): 
 
   useEffect(() => {
     setShells([]);
-    setActive(MAIN_TAB);
+    // /s/<name>#preview opens on the preview (after changes from Vicent came in).
+    if (sid && location.hash === "#preview") {
+      history.replaceState(null, "", location.pathname + location.search);
+      setActive(PREVIEW_TAB);
+    } else setActive(MAIN_TAB);
     if (!sid) return;
     let live = true;
     api

@@ -70,6 +70,7 @@
     else if (c.cmd === "clear") clearSelection();
     else if (c.cmd === "undo") undo();
     else if (c.cmd === "sent") sent();
+    else if (c.cmd === "page") send({ kind: "page", page: page() }); // where the page is, Select off or on
   });
 
   // --- turning on and off

@@ -15,6 +15,7 @@ import { dock, useDock } from "./lib/brine-dock";
 import { ApprovalDock } from "./components/agent";
 import { ConnectRequests } from "./components/connect-requests";
 import { VicentHost, VicentPage } from "./components/vicent";
+import { ReviewHost } from "./components/bridge";
 import { setMe, useReadOnly } from "./lib/me";
 import { useNotifications } from "./lib/notify";
 
@@ -76,6 +77,7 @@ export function App() {
   }, []);
   const onError = useCallback((m: string) => setError(m), []);
   const docked = useDock().open;
+  const readOnly = useReadOnly();
   // The full Brine page replaces the panel.
   useEffect(() => {
     if (route.name === "brine" && docked) dock.close();
@@ -111,6 +113,7 @@ export function App() {
           <ReadOnlyBanner />
           {/* Kept across tabs, so coming back to Vicent does not load it again. */}
           <VicentHost route={route} />
+          {readOnly ? null : <ReviewHost onError={onError} />}
           {docked && route.name !== "brine" ? <BrineDock onError={onError} /> : null}
           {/* Ask Brine shows them inside the conversation. */}
           {docked || route.name === "brine" ? null : <ApprovalDock onError={onError} />}

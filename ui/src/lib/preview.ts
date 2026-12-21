@@ -197,6 +197,8 @@ export type PickMessage =
   | { kind: "cancel" }
   /** A move was sent and the page has since changed where the element is. */
   | { kind: "applied" }
+  /** Where the page is now (an answer to "page"): the first screen of "Open in Vicent". */
+  | { kind: "page"; page: string }
   | { kind: "select"; el: PickedElement; page: string }
   | { kind: "move"; el: PickedElement; target: PickedElement; where: PickWhere; page: string };
 
@@ -204,7 +206,7 @@ export type PickMessage =
  * Commands to the selector. "undo" drops the move shown (the page itself is
  * never changed); "sent" drops it too and watches for the agent's change.
  */
-export type PickCommand = "on" | "off" | "clear" | "undo" | "sent";
+export type PickCommand = "on" | "off" | "clear" | "undo" | "sent" | "page";
 
 const PICK_ATTRS = ["href", "src", "alt", "aria-label", "role", "data-testid", "name", "type", "placeholder"];
 const PICK_STYLES = ["color", "background-color", "font-size", "font-weight", "padding", "margin", "border-radius", "display", "gap"]; // prettier-ignore
@@ -316,6 +318,8 @@ export function readPickMessage(
     case "cancel":
     case "applied":
       return { kind: m.kind };
+    case "page":
+      return { kind: "page", page: readPage(m.page) };
     case "select": {
       const el = readElement(m.el);
       return el ? { kind: "select", el, page: readPage(m.page) } : null;

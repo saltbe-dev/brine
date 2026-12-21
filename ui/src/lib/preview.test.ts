@@ -98,6 +98,8 @@ describe("preview select mode", () => {
     expect(read({ brinePick: { kind: "ready" } })).toEqual({ kind: "ready" });
     expect(read({ brinePick: { kind: "cancel" } })).toEqual({ kind: "cancel" });
     expect(read({ brinePick: { kind: "applied", el: { tag: "li" } } })).toEqual({ kind: "applied" });
+    expect(read({ brinePick: { kind: "page", page: "/login?x=1" } })).toEqual({ kind: "page", page: "/login?x=1" });
+    expect(read({ brinePick: { kind: "page", page: "//evil.test" } })).toEqual({ kind: "page", page: "/" });
     for (const o of ["http://127.0.0.1:7441", "http://127.0.0.1:7433", "null"])
       expect(read({ brinePick: { kind: "ready" } }, o)).toBeNull();
     // Another window of the same origin (a popup of the site, a nested frame).

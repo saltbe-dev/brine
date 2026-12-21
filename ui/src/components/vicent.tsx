@@ -25,6 +25,8 @@ import {
   vicentMessage,
   type VicentStatus,
 } from "../lib/vicent";
+import { bridge, readSendMessage, returnedMessage } from "../lib/bridge";
+import { ProjectBar } from "./bridge";
 import { Icon } from "./icons";
 import { ConfirmSheet } from "./dialogs";
 import { AppShell, PageTitle } from "./shell";
@@ -170,6 +172,12 @@ export function VicentHost({ route }: { route: Route }) {
   // Vicent says where it is; Brine's own pages in the frame say a link expired.
   useEffect(() => {
     const on = (e: MessageEvent) => {
+      const send = readSendMessage(e, origin, frame.current?.contentWindow ?? null);
+      if (send) {
+        // "Send to Brine": the review, before anything enters the session.
+        bridge.show(send, true);
+        return;
+      }
       const m = readVicentMessage(e, origin, frame.current?.contentWindow ?? null);
       if (m?.kind === "route") {
         at.current = m.path;
@@ -188,6 +196,13 @@ export function VicentHost({ route }: { route: Route }) {
     window.addEventListener("message", on);
     return () => window.removeEventListener("message", on);
   }, [origin, src, route.name, relink]);
+
+  // Accepted changes: Vicent hears of it, on the frame's own origin only.
+  useEffect(() => {
+    if (!origin) return;
+    bridge.setReply((project) => frame.current?.contentWindow?.postMessage(returnedMessage(project), origin));
+    return () => bridge.setReply(null);
+  }, [origin]);
 
   // Brine's address changed (back, forward, a link): Vicent goes there.
   useEffect(() => {
@@ -291,6 +306,7 @@ function Frame({
   const showFrame = !s.blocked && FRAME_STATES.has(s.state);
   return (
     <div className="relative flex min-h-0 flex-1 flex-col lg:pb-0">
+      <ProjectBar onError={onError} />
       <div ref={slotRef} className="vicent-slot min-h-0 flex-1 bg-[var(--term-bg)] lg:rounded-[14px]" />
       {!showFrame || s.state !== "ready" ? (
         <Notice title={m.title} text={m.text} wait={m.wait} faint={showFrame}>

@@ -24,6 +24,9 @@ import {
   type PreviewWidth,
 } from "../lib/preview";
 import type { Session } from "../lib/sessions";
+import { navigate } from "../lib/router";
+import { useVicent } from "../lib/vicent";
+import { OpenInVicent } from "./bridge";
 import { Icon } from "./icons";
 
 /** How long a page may take before the pane offers to reload it. */
@@ -34,6 +37,8 @@ const REFRESH_MS = 10_000;
 const PICK_READY_MS = 3_000;
 /** How long "Sent to the session" stays. */
 const SENT_MS = 3_000;
+/** How long the page in the frame may take to say where it is. */
+const PAGE_MS = 600;
 /** How long "Waiting for the agent" may stay after a move is sent. */
 const WAIT_MS = 180_000;
 
@@ -198,6 +203,7 @@ export function PreviewPane({ session, onError }: { session: Session; onError: (
     const on = (e: MessageEvent) => {
       const m = readPickMessage(e, src, frame.current?.contentWindow ?? null);
       if (!m) return;
+      if (m.kind === "page") return; // "Open in Vicent" asked where the page is
       if (m.kind === "ready") setPickState("ready");
       else if (m.kind === "applied") setWaiting(false);
       else if (m.kind === "cancel") {
@@ -280,6 +286,31 @@ export function PreviewPane({ session, onError }: { session: Session; onError: (
         onError(e.message);
       });
   }, [port, session.id, onError]);
+  // "Open in Vicent": the page the frame shows now is the first screen.
+  const vs = useVicent();
+  const [vicentOpen, setVicentOpen] = useState<string | null>(null);
+  const openInVicent = () => {
+    if (port === undefined) return;
+    if (vs && vs !== "off" && !vs.installed) {
+      navigate("/vicent");
+      return;
+    }
+    const w = frame.current?.contentWindow;
+    let done = false;
+    const finish = (page: string) => {
+      if (done) return;
+      done = true;
+      window.removeEventListener("message", on);
+      setVicentOpen(page);
+    };
+    const on = (e: MessageEvent) => {
+      const m = readPickMessage(e, src, w ?? null);
+      if (m?.kind === "page") finish(m.page);
+    };
+    window.addEventListener("message", on);
+    if (w && src && loaded) tell("page");
+    setTimeout(() => finish("/"), w && src && loaded ? PAGE_MS : 0);
+  };
   const setW = (w: PreviewWidth) => {
     rememberWidth(w);
     setWidth(w);
@@ -350,6 +381,17 @@ export function PreviewPane({ session, onError }: { session: Session; onError: (
             onClick={togglePick}
           >
             <Icon name="cursor" size={14} /> Select
+          </button>
+        )}
+        {readOnly || !vs || vs === "off" ? null : (
+          <button
+            type="button"
+            className="btn sm"
+            title="Redesign these screens in Vicent, on a copy: the session's code changes only when you bring changes back"
+            disabled={port === undefined || info?.state !== "ok"}
+            onClick={openInVicent}
+          >
+            <Icon name="vicent" size={14} /> <span className="max-sm:sr-only">Open in Vicent</span>
           </button>
         )}
         <div className="seg" role="group" aria-label="Width">
@@ -439,6 +481,15 @@ export function PreviewPane({ session, onError }: { session: Session; onError: (
           ) : null
         ) : null}
       </div>
+      {vicentOpen !== null && port !== undefined ? (
+        <OpenInVicent
+          session={session.id}
+          sessionName={session.name}
+          port={port}
+          path={vicentOpen}
+          onClose={() => setVicentOpen(null)}
+        />
+      ) : null}
     </div>
   );
 }

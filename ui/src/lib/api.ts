@@ -23,6 +23,7 @@ import type {
 import type { Diff, NewTask, Task } from "./tasks";
 import type { PreviewInfo } from "./preview";
 import type { VicentStatus } from "./vicent";
+import type { BridgeInfo, BridgeOpen, BridgeOpened, BridgeResult, BridgeReview, ReviewNote } from "./bridge";
 
 export class ApiError extends Error {
   constructor(
@@ -498,6 +499,18 @@ export const api = {
   vicentLink: (path: string) => call<{ url: string }>("POST", "/api/v1/vicent/link", { path }),
   removeVicent: (data: "keep" | "delete") => call<VicentStatus>("DELETE", `/api/v1/vicent?data=${data}`),
   setVicentHidden: (hidden: boolean) => call<VicentStatus>("PUT", "/api/v1/vicent/menu", { hidden }),
+  /** The bridge between a session and Vicent (lib/bridge.ts). Errors carry a code in their body. */
+  bridgeOpen: (o: BridgeOpen) => call<BridgeOpened>("POST", "/api/v1/vicent/bridge/open", o, 300_000),
+  bridgeReviews: () => call<{ reviews: ReviewNote[] }>("GET", "/api/v1/vicent/bridge"),
+  bridgeInfo: (p: string) => call<BridgeInfo>("GET", `/api/v1/vicent/bridge/${id(p)}`),
+  bridgeReview: (p: string) => call<BridgeReview>("POST", `/api/v1/vicent/bridge/${id(p)}/review`, undefined, 300_000),
+  bridgeAccept: (p: string, head: string) =>
+    call<BridgeResult>("POST", `/api/v1/vicent/bridge/${id(p)}/accept`, { head }, 180_000),
+  bridgeDismiss: (p: string) => call<void>("POST", `/api/v1/vicent/bridge/${id(p)}/dismiss`),
+  bridgeUndo: (p: string) => call<BridgeResult>("POST", `/api/v1/vicent/bridge/${id(p)}/undo`, undefined, 180_000),
+  bridgeAgent: (p: string) => call<void>("POST", `/api/v1/vicent/bridge/${id(p)}/agent`),
+  bridgeSettings: (p: string, use: boolean) => call<void>("POST", `/api/v1/vicent/bridge/${id(p)}/settings`, { use }),
+  bridgeStartServer: (p: string) => call<void>("POST", `/api/v1/vicent/bridge/${id(p)}/start-server`),
   /** The session's web server ports, or why there is no preview. */
   preview: (s: string) => call<PreviewInfo>("GET", `/api/v1/sessions/${id(s)}/preview`),
   /** A one-minute link that opens port in the preview, for this device. */
