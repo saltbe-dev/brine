@@ -331,7 +331,7 @@ other site).
 - On a choice: `PUT /api/brine/projects/{id}/references/{ref}`, multipart, `meta` (JSON
   `{name, commit}`; `commit` is a label, the repository's commit at HEAD: the bundle's own
   commit differs, since it has no parents and fewer files) then `bundle`: one commit without
-  parents, branch `refs/heads/main`, holding the tracked files at HEAD less submodules,
+  parents, branch `refs/heads/main` (and `HEAD` pointing at it), holding the tracked files at HEAD less submodules,
   `.env*`, keys and token files (`*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`,
   `*.ppk`, `*.asc`, `*.gpg`, `*.kdbx`, `id_rsa`/`id_ecdsa`/`id_ed25519`/`id_dsa` but their
   `.pub`, `.netrc`, `.npmrc`, `.pypirc`, `.git-credentials`, `.htpasswd`, `credentials`,

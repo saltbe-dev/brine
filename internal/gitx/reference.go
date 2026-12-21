@@ -126,7 +126,12 @@ func (g Git) Reference(ctx context.Context, repo, rev, out string, max int64) (s
 	if _, err := run(15*time.Second, nil, "update-ref", "refs/heads/main", strings.TrimSpace(c)); err != nil {
 		return "", err
 	}
-	if _, err := run(5*time.Minute, nil, "bundle", "create", "--quiet", out, "refs/heads/main"); err != nil {
+	// HEAD goes too, pointing at main: git before 2.48 clones a bundle
+	// without one to an empty checkout ("remote HEAD refers to nonexistent ref").
+	if _, err := run(15*time.Second, nil, "symbolic-ref", "HEAD", "refs/heads/main"); err != nil {
+		return "", err
+	}
+	if _, err := run(5*time.Minute, nil, "bundle", "create", "--quiet", out, "HEAD", "refs/heads/main"); err != nil {
 		return "", err
 	}
 	if fi, err := os.Stat(out); err != nil || fi.Size() > max {
