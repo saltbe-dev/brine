@@ -3,6 +3,17 @@
 Brine's notable changes. Versions are tagged when a release is made; until then the next
 version is listed as unreleased.
 
+## Unreleased
+
+- **Vicent.** A new **Vicent** tab brings Saltbe's creative copilot (screen design, photos and
+  video, by talking and pointing) into Brine, on a computer or a phone. Nothing is downloaded
+  until you click **Install Vicent**: Brine then downloads it from GitHub, checks it, and runs
+  it isolated in a container of its own that uses the Claude account connected in Brine. It
+  pauses when idle and comes back where you left it. Update or remove it (with or without its
+  projects) in **Settings → Storage**, where you can also hide it from the menu. It works on
+  this computer, the local network and Tailscale, not through Cloudflare Tunnel. See
+  docs/vicent-tab.md.
+
 ## 0.6.1 (2026-12-18)
 
 - **Select in the preview** no longer scrambles the page after a move is sent: a move is shown as a copy over the page and the page is left to its framework, so after the agent's change it shows exactly the new order without a reload (with "Waiting for the agent" until then), and the outline follows an element that changes size or place.

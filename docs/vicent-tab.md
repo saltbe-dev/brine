@@ -1,0 +1,102 @@
+# The Vicent tab
+
+Built 2026-12-21. Vicent is Saltbe's creative copilot (screen design, photos, video). Brine
+installs it on request, runs it in a container of its own and shows it in a frame, at
+`/vicent`. This page is the contract Brine follows and how the pieces fit; Vicent's own code
+is not part of this repository.
+
+## Pieces
+
+| Piece                                           | What it does                                                                                                       |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `internal/vicent`                               | Install, update and removal; the container (create, start, pause, recreate); its state and `vicent.status` events. |
+| `internal/vicent/fakevicent`                    | A fake Vicent for tests only. Never shipped.                                                                       |
+| `internal/update/fetch.go`                      | Release download and SHA-256 check, shared with `brine update`.                                                    |
+| `internal/preview/app.go`                       | The two app ports in the preview proxy: grants, headers, frame-ancestors.                                          |
+| `cmd/brine-launch/app.go`                       | `brine-launch app start\|status\|stop --name vicent`: runs `vicent up` in tmux, writes the secret file.            |
+| `internal/api/vicent.go`                        | `/api/v1/vicent…` (status, install, cancel, start, restart, link, remove, menu).                                   |
+| `ui/src/components/vicent.tsx`, `lib/vicent.ts` | Menu item, presentation, states, the frame kept across tabs, the card in Settings → Storage.                       |
+
+## Install
+
+Nothing is downloaded, created or started before someone clicks **Install Vicent**. Only the
+owner and devices with full access can install, update or remove it; view-only devices see
+the presentation without the button.
+
+1. The latest release of `saltbe-dev/vicent` comes from GitHub's API over HTTPS. While the
+   repository is private, Brine asks through the GitHub account connected in Brine, in a
+   throwaway container (the same path `brine update` uses): the token goes only to GitHub's
+   API, never to a download's redirect, a log or the browser. With no release it can reach,
+   the page says **Coming soon**.
+2. It downloads `vicent_<version>_linux_<amd64|arm64>.tar.gz` (the computer's CPU) and
+   `SHA256SUMS`, checks the archive's SHA-256, and extracts into a temporary folder next to
+   the app. Paths that are absolute, climb out, are links or special files are refused;
+   `vicent` must be a 64-bit Linux executable for that CPU. Limits: 1 GiB archive, 512 MiB a
+   file.
+3. Each file is renamed into `<data>/apps/vicent/` (`vicent`, `VERSION`, and `ffmpeg`,
+   `ffprobe` when the release has them). A cut download, a wrong checksum or **Cancel** leave
+   no half files; leftovers of a stopped Brine are removed at start.
+4. Progress is real (bytes, events), the job goes on when the tab is left, and Vicent opens
+   when it ends.
+
+`BRINE_VICENT_BIN` (a Linux binary) or an existing `<data>/apps/vicent/vicent` skip the
+presentation. Updates are offered in Settings → Storage and never applied on their own.
+
+## The container
+
+- One per Brine, named `brine-a-<12 hex>` with the `dev.saltbe.brine.app=vicent` label. It is
+  not a session: it is not listed or counted, and session clean-up leaves it alone. It has
+  the hardening, memory and process limits of sessions, and needs 1 GiB of free memory to
+  start.
+- `<data>/apps/vicent/home` is its home (`/home/brine`); projects live in
+  `/home/brine/vicent`. The binary, `ffmpeg` and `ffprobe` are mounted read-only in
+  `/opt/vicent/bin`, which is put first on `PATH`.
+- It uses the Claude account connected in Brine (the same mounts and token as a Claude
+  session). Without one the tab offers **Open Accounts**.
+- `brine-launch app start` runs `vicent up` with `VICENT_EMBEDDED=1`,
+  `VICENT_DATA_DIR=/home/brine/vicent`, `VICENT_LISTEN=127.0.0.1:7633`,
+  `VICENT_PREVIEW_LISTEN=127.0.0.1:7634` and `VICENT_EMBED_SECRET_FILE` (a new 0600 file).
+  The secret is new for every run, reaches the container on stdin, and is kept by Brine in
+  `<data>/apps/vicent/run/embed.secret` (0600) so a Brine restart finds the same run.
+- It pauses after 15 idle minutes and resumes when the tab opens. "Idle" means no `claude`,
+  `ffmpeg` or `ffprobe` process and under 5% CPU; when that cannot be read, it is busy. It
+  survives Brine restarts and `brine update`; after an update it is recreated (with the
+  same home) once it is idle.
+
+## The proxy
+
+Two ports of the preview proxy, `--vicent-ports` (default 7436, and 7437 for frames; `off`
+turns the tab off). They listen on 127.0.0.1, the local network and Tailscale (HTTPS there),
+never through Cloudflare Tunnel, which publishes one address: the tab says so.
+
+- A one-minute link from `POST /api/v1/vicent/link` opens both ports for that device, with
+  the cookies of each port's origin. Revoking the device closes both at once.
+- Every `X-Vicent-*` header from the browser is removed. Brine sets `X-Vicent-Parent-Origin`
+  (Brine's address), `X-Vicent-UI-Origin`, `X-Vicent-Preview-Origin`, and
+  `X-Vicent-Embed: <secret>` on the interface port only, never on frames. Host is
+  `127.0.0.1:7633` or `:7634`; `Forwarded` and `X-Forwarded-*` are dropped; Brine's cookies
+  never pass.
+- Answers may be framed only by Brine (interface) or by the interface (frames):
+  `frame-ancestors` is set, `X-Frame-Options` removed.
+- SSE, WebSocket, Range and large uploads pass as they are.
+
+## The tab
+
+- The frame is mounted once and kept above the pages: switching tabs hides it without a
+  reload. Brine's address carries the path inside Vicent (`/vicent/projects/p-1`), so reload,
+  back and forward work. Messages are only `{vicent:"ready"}`, `{vicent:"route", path}` from
+  Vicent, checked against the frame's window and origin, and `{brine:"route", path}` to it.
+- States: preparing (first time), resuming, no Claude account, not enough memory, stopped
+  responding (**Restart Vicent**), old session image, view-only device, unavailable address.
+- Settings → Storage shows its sizes and version, **Update**, **Remove the app** (projects
+  stay) and **Remove the app and its projects** (confirmed), and whether it is in the menu.
+  The presentation also has **Hide Vicent from the menu**.
+
+## ffmpeg
+
+Not added to the session image. Measured on its Debian base: `apt install
+--no-install-recommends ffmpeg` adds 134 packages, about 389 MB installed (116 MB
+download), for every user. Static builds of `ffmpeg` and `ffprobe` are about 80 MB each (a
+42 MB archive, GPLv3). So they travel with Vicent's release, if it ships them, and are mounted
+only in its container: nothing for users without Vicent, and the release that distributes
+them carries their license.
