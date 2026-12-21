@@ -173,7 +173,7 @@ func (f *fakeSigned) DownloadRelease(ctx context.Context, repo, tag string, file
 	f.dirs = append(f.dirs, dir)
 	for _, n := range files {
 		var b bytes.Buffer
-		if err := (&Service{}).download(ctx, f.srv.URL+"/"+repo+"/releases/download/"+tag+"/"+n, &b, 1<<20); err != nil {
+		if err := (&Fetcher{}).download(ctx, f.srv.URL+"/"+repo+"/releases/download/"+tag+"/"+n, &b, 1<<20); err != nil {
 			return "", err
 		}
 		if err := os.WriteFile(filepath.Join(dir, n), b.Bytes(), 0o600); err != nil {

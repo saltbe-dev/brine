@@ -5,13 +5,9 @@ import (
 	"bufio"
 	"compress/gzip"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -56,18 +52,9 @@ func (s *Service) repo() string {
 	return DefaultRepo
 }
 
-func (s *Service) apiBase() string {
-	if s.API != "" {
-		return s.API
-	}
-	return "https://api.github.com"
-}
-
-func (s *Service) downloadBase() string {
-	if s.Download != "" {
-		return s.Download
-	}
-	return "https://github.com"
+// fetcher reads this repository's releases.
+func (s *Service) fetcher() *Fetcher {
+	return &Fetcher{Repo: s.repo(), API: s.API, Download: s.Download, UserAgent: "brine/" + s.Version, Signed: s.Signed}
 }
 
 // isRelease reports whether this is a release build installed in a bin
@@ -84,51 +71,32 @@ func (s *Service) isRelease() bool {
 // private.
 var errNotFound = errors.New("not found")
 
-func (s *Service) getJSON(ctx context.Context, url string, v any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("User-Agent", "brine/"+s.Version)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusNotFound {
-		return errNotFound
-	}
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("%s: %s", url, resp.Status)
-	}
-	return json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(v)
-}
-
 // fetchRelease returns the latest release's version and the subjects of the
 // commits since this one (best effort).
 func (s *Service) fetchRelease(ctx context.Context) (string, []string, error) {
+	_, latest, notes, err := s.latestRelease(ctx)
+	return latest, notes, err
+}
+
+// latestRelease is fetchRelease with the release itself.
+func (s *Service) latestRelease(ctx context.Context) (Release, string, []string, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	var rel struct {
-		Tag string `json:"tag_name"`
-	}
-	err := s.getJSON(ctx, s.apiBase()+"/repos/"+s.repo()+"/releases/latest", &rel)
-	signed := errors.Is(err, errNotFound)
-	if signed {
+	f := s.fetcher()
+	rel, err := f.Latest(ctx)
+	if errors.Is(err, ErrNoRelease) {
 		if s.Signed == nil {
-			return "", nil, fmt.Errorf("%s is private or has no release; start Brine and update from Settings → Updates, which can use your GitHub sign-in", s.repo())
+			return rel, "", nil, fmt.Errorf("%s is private or has no release; start Brine and update from Settings → Updates, which can use your GitHub sign-in", s.repo())
 		}
-		if rel.Tag, err = s.Signed.LatestTag(ctx, s.repo()); err != nil {
-			return "", nil, fmt.Errorf("%s is private or has no release: %w", s.repo(), err)
-		}
+		return rel, "", nil, fmt.Errorf("%s is private or has no release: %w", s.repo(), err)
 	}
 	if err != nil {
-		return "", nil, fmt.Errorf("could not reach GitHub: %w", err)
+		return rel, "", nil, err
 	}
+	signed := rel.Signed
 	latest := strings.TrimPrefix(rel.Tag, "v")
 	if !semver.MatchString(latest) {
-		return "", nil, fmt.Errorf("the latest release has an unexpected tag %q", rel.Tag)
+		return rel, "", nil, fmt.Errorf("the latest release has an unexpected tag %q", rel.Tag)
 	}
 	var notes []string
 	if newer(latest, s.Version) {
@@ -139,7 +107,7 @@ func (s *Service) fetchRelease(ctx context.Context) (string, []string, error) {
 					notes = append(notes, l)
 				}
 			}
-			return latest, notes, nil
+			return rel, latest, notes, nil
 		}
 		var cmp struct {
 			Commits []struct {
@@ -148,7 +116,7 @@ func (s *Service) fetchRelease(ctx context.Context) (string, []string, error) {
 				} `json:"commit"`
 			} `json:"commits"`
 		}
-		if s.getJSON(ctx, s.apiBase()+"/repos/"+s.repo()+"/compare/v"+s.Version+"...v"+latest, &cmp) == nil {
+		if f.getJSON(ctx, f.apiBase()+"/repos/"+s.repo()+"/compare/v"+s.Version+"...v"+latest, &cmp) == nil {
 			for i := len(cmp.Commits) - 1; i >= 0 && len(notes) < 30; i-- {
 				subj, _, _ := strings.Cut(cmp.Commits[i].Commit.Message, "\n")
 				if subj = strings.TrimSpace(subj); subj != "" {
@@ -157,67 +125,14 @@ func (s *Service) fetchRelease(ctx context.Context) (string, []string, error) {
 			}
 		}
 	}
-	return latest, notes, nil
-}
-
-// copyMax copies r into w, up to max bytes.
-func copyMax(w io.Writer, r io.Reader, name string, max int64) error {
-	n, err := io.Copy(w, io.LimitReader(r, max+1))
-	if err == nil && n > max {
-		err = fmt.Errorf("%s is larger than expected", name)
-	}
-	return err
-}
-
-// openRelease returns a function that copies a file of release tag into a
-// writer, and one that cleans up. The files come from the public download
-// links, or through the GitHub sign-in when those answer 404.
-func (s *Service) openRelease(ctx context.Context, tag, sums, file string) (func(name string, w io.Writer, max int64) error, func(), error) {
-	base := s.downloadBase() + "/" + s.repo() + "/releases/download/" + tag + "/"
-	err := s.download(ctx, base+sums, io.Discard, 1<<16)
-	if !errors.Is(err, errNotFound) || s.Signed == nil {
-		return func(name string, w io.Writer, max int64) error { return s.download(ctx, base+name, w, max) }, func() {}, err
-	}
-	dir, err := s.Signed.DownloadRelease(ctx, s.repo(), tag, sums, file)
-	if err != nil {
-		return nil, nil, fmt.Errorf("could not download %s: %w", tag, err)
-	}
-	return func(name string, w io.Writer, max int64) error {
-		f, err := os.Open(filepath.Join(dir, name))
-		if err != nil {
-			return err
-		}
-		defer f.Close()
-		return copyMax(w, f, name, max)
-	}, func() { _ = os.RemoveAll(dir) }, nil
-}
-
-// download fetches url into w, up to max bytes.
-func (s *Service) download(ctx context.Context, url string, w io.Writer, max int64) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("User-Agent", "brine/"+s.Version)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusNotFound {
-		return fmt.Errorf("%s: %w", url, errNotFound)
-	}
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("%s: %s", url, resp.Status)
-	}
-	return copyMax(w, resp.Body, url, max)
+	return rel, latest, notes, nil
 }
 
 // installRelease replaces this binary with the latest release's and pulls
 // its session image.
 func (s *Service) installRelease(ctx context.Context, say func(string)) error {
 	say("Getting the new version")
-	latest, notes, err := s.fetchRelease(ctx)
+	rel, latest, notes, err := s.latestRelease(ctx)
 	if err != nil {
 		return err
 	}
@@ -225,49 +140,23 @@ func (s *Service) installRelease(ctx context.Context, say func(string)) error {
 	if !newer(latest, s.Version) {
 		return fmt.Errorf("already on the latest release (%s)", s.Version)
 	}
-	tag := "v" + latest
 	file := "brine_" + runtime.GOOS + "_" + runtime.GOARCH + ".tar.gz"
 
 	say("Downloading Brine " + latest)
 	dctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
-	get, clean, err := s.openRelease(dctx, tag, "SHA256SUMS", file)
-	if err != nil {
-		return err
-	}
-	defer clean()
-	var sums strings.Builder
-	if err := get("SHA256SUMS", &sums, 1<<16); err != nil {
-		return err
-	}
-	want := ""
-	for _, l := range strings.Split(sums.String(), "\n") {
-		if f := strings.Fields(l); len(f) == 2 && strings.TrimPrefix(strings.TrimPrefix(f[1], "*"), "./") == file {
-			want = f[0]
-		}
-	}
-	if want == "" {
-		return fmt.Errorf("SHA256SUMS of %s does not list %s", tag, file)
-	}
 	tmp, err := os.CreateTemp("", "brine-update-*.tar.gz")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(tmp.Name())
 	defer tmp.Close()
-	h := sha256.New()
-	if err := get(file, io.MultiWriter(tmp, h), 512<<20); err != nil {
+	if err := s.fetcher().Fetch(dctx, rel, file, tmp, 512<<20, nil); err != nil {
 		return err
-	}
-	if got := hex.EncodeToString(h.Sum(nil)); got != want {
-		return fmt.Errorf("%s does not match its checksum: the download is damaged or was changed", file)
 	}
 	s.logLine("checksum ok: " + file)
 
 	say("Installing")
-	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
-		return err
-	}
 	next := filepath.Join(filepath.Dir(s.Exe), ".brine.new")
 	if err := extractBinary(tmp, next); err != nil {
 		if errors.Is(err, os.ErrPermission) {
