@@ -232,20 +232,35 @@ func (c *client) putCLIs(ctx context.Context, list []CLI) error {
 func (b *Bridge) RunCLIs(ctx context.Context, every time.Duration) {
 	t := time.NewTicker(every)
 	defer t.Stop()
-	var sent, to string // the list sent, and the run of Vicent it went to
+	var (
+		sent, to string    // the list Vicent has, and the run of Vicent it went to
+		refused  string    // the list Vicent refused (4xx), with to
+		retryAt  time.Time // a refused or failed list is tried again from then
+		logged   string    // the last error logged, once
+	)
 	for {
 		if b.M.getState() == StateReady {
 			if secret := b.M.Secret(); secret != "" {
 				list, _ := json.Marshal(b.M.CLIs(ctx))
-				if string(list) != sent || secret != to {
+				changed := string(list) != sent || secret != to
+				again := string(list)+secret != refused || time.Now().After(retryAt)
+				if changed && again {
 					var l []CLI
 					_ = json.Unmarshal(list, &l)
 					err := b.client().putCLIs(ctx, l)
 					var ae *apiError
-					if err == nil || (errors.As(err, &ae) && ae.Code == 404) {
-						sent, to = string(list), secret // an older Vicent: not again until it changes
-					} else if b.Log != nil {
-						b.Log.Warn("vicent: telling it the CLIs", "err", err)
+					switch {
+					case err == nil || (errors.As(err, &ae) && ae.Code == 404):
+						// 404: an older Vicent; not again until it changes.
+						sent, to, refused, logged = string(list), secret, "", ""
+					default:
+						// A refusal, or Vicent not answering: this list again
+						// in a few minutes, a new one at once; said once.
+						refused, retryAt = string(list)+secret, time.Now().Add(cliRetry)
+						if msg := err.Error(); msg != logged && b.Log != nil {
+							b.Log.Warn("vicent: telling it the CLIs", "err", err)
+							logged = msg
+						}
 					}
 				}
 			}
@@ -258,6 +273,9 @@ func (b *Bridge) RunCLIs(ctx context.Context, every time.Duration) {
 		}
 	}
 }
+
+// cliRetry is how long a list Vicent refused waits before it is sent again.
+var cliRetry = 3 * time.Minute
 
 // CLIsChanged makes RunCLIs look now (an account connected or removed, a
 // usage limit reached).

@@ -140,16 +140,55 @@ timeout 40 "$c" --headless --no-sandbox --disable-gpu --hide-scrollbars --mute-a
 head -c 8388608 "$d/shot.png"
 `
 
+// stillJS takes the picture with the person's own cookies for the page:
+// node drives the image's headless Chrome over its pipe (no port opens).
+// The cookies ("a=b; c=d", as the preview sent them to this server) come on
+// stdin, never in argv, a file or a log. argv: brine-still port path w h.
+const stillJS = `const {spawn}=require('child_process'),fs=require('fs'),os=require('os'),path=require('path');
+const [,,port,page,w,h]=process.argv;
+let jar='';process.stdin.on('data',d=>jar+=d).on('end',()=>run().catch(()=>process.exit(6)));
+async function run(){
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'still-'));
+  const done=c=>{try{chrome.kill('SIGKILL')}catch{};try{fs.rmSync(dir,{recursive:true,force:true})}catch{};process.exit(c)};
+  setTimeout(()=>done(6),40000);
+  const chrome=spawn('/opt/chrome-headless-shell/chrome',['--headless','--no-sandbox','--disable-gpu','--hide-scrollbars','--mute-audio','--no-first-run',
+    '--user-data-dir='+dir+'/profile','--remote-debugging-pipe','about:blank'],{stdio:['ignore','ignore','ignore','pipe','pipe']});
+  chrome.on('error',()=>done(5));
+  const out=chrome.stdio[3],inp=chrome.stdio[4];let id=0,buf='';const waits={};let loaded=null;
+  const send=(method,params,sessionId)=>new Promise((ok,bad)=>{const i=++id;waits[i]=m=>m.error?bad(m.error):ok(m.result);out.write(JSON.stringify({id:i,method,params:params||{},sessionId})+'\0')});
+  inp.on('data',d=>{buf+=d;let k;while((k=buf.indexOf('\0'))>=0){const m=JSON.parse(buf.slice(0,k));buf=buf.slice(k+1);
+    if(m.id&&waits[m.id]){waits[m.id](m);delete waits[m.id]}else if(m.method==='Page.loadEventFired'&&loaded)loaded()}});
+  const {targetId}=await send('Target.createTarget',{url:'about:blank'});
+  const {sessionId:s}=await send('Target.attachToTarget',{targetId,flatten:true});
+  const url='http://localhost:'+port;
+  const cookies=jar.split(';').map(c=>c.trim()).filter(Boolean).map(c=>{const i=c.indexOf('=');return {name:i<0?c:c.slice(0,i),value:i<0?'':c.slice(i+1),url}}).filter(c=>c.name);
+  if(cookies.length)await send('Network.setCookies',{cookies},s);
+  jar='';
+  await send('Emulation.setDeviceMetricsOverride',{width:+w,height:+h,deviceScaleFactor:1,mobile:+w<600},s);
+  await send('Page.enable',{},s);
+  const load=new Promise(r=>{loaded=r;setTimeout(r,15000)});
+  await send('Page.navigate',{url:url+page},s);
+  await load;await new Promise(r=>setTimeout(r,1500));
+  const {data}=await send('Page.captureScreenshot',{format:'png'},s);
+  process.stdout.write(Buffer.from(data,'base64'),()=>done(0));
+}`
+
 // MaxStill bounds one picture.
 const MaxStill = 8 << 20
 
-// Still is a PNG of the session's page at path on port.
-func (w Workspace) Still(ctx context.Context, port int, p string, width, height int) ([]byte, error) {
+// Still is a PNG of the session's page at path on port. cookie, when the
+// person's preview of that port carries any, is sent with the page's
+// requests, as their own browser does ("" for none); it goes on stdin only.
+func (w Workspace) Still(ctx context.Context, port int, p string, width, height int, cookie string) ([]byte, error) {
 	if port < 1 || port > 65535 || !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") || strings.ContainsAny(p, " \t\r\n\\'\"`$") {
 		return nil, fmt.Errorf("%w: bad page", ErrBadRequest)
 	}
-	r, err := w.Exec(ctx, []string{"sh", "-c", stillScript, "brine-still", strconv.Itoa(port), p, strconv.Itoa(width), strconv.Itoa(height)},
-		env.ExecOpts{Timeout: time.Minute, MaxBytes: MaxStill + 1})
+	args := []string{"brine-still", strconv.Itoa(port), p, strconv.Itoa(width), strconv.Itoa(height)}
+	argv, opts := append([]string{"sh", "-c", stillScript}, args...), env.ExecOpts{Timeout: time.Minute, MaxBytes: MaxStill + 1}
+	if cookie != "" && !strings.ContainsAny(cookie, "\r\n\x00") {
+		argv, opts.Stdin = append([]string{"node", "-e", stillJS}, args...), strings.NewReader(cookie)
+	}
+	r, err := w.Exec(ctx, argv, opts)
 	if err != nil {
 		return nil, err
 	}

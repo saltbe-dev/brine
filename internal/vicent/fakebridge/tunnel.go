@@ -308,3 +308,18 @@ func (s *Server) CloseTunnel(id string) {
 }
 
 var _ net.Conn = (*net.TCPConn)(nil)
+
+// CutTunnel breaks a project's tunnel without a word, as a Vicent that
+// restarts does.
+func (s *Server) CutTunnel(id string) {
+	s.mu.Lock()
+	p, ok := s.projects[id]
+	var t *tunnel
+	if ok {
+		t = p.tun
+	}
+	s.mu.Unlock()
+	if t != nil {
+		_ = t.ws.CloseNow()
+	}
+}

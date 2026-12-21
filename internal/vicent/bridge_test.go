@@ -3,6 +3,7 @@ package vicent
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/http/httptest"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/LucasUltremare/brine/internal/env"
 	"github.com/LucasUltremare/brine/internal/execx"
@@ -30,6 +32,10 @@ type fakeSessions struct {
 	ran     bridgetest.Ran
 	woke    int
 	stills  int
+	// stillDelay slows each picture; stillIn and stillArgv are what each got.
+	stillDelay time.Duration
+	stillIn    []string
+	stillArgv  []string
 }
 
 func (f *fakeSessions) Get(_ context.Context, id string) (store.Session, error) {
@@ -58,9 +64,17 @@ func (f *fakeSessions) Workspace(ctx context.Context, id string) (session.Worksp
 	// The image's headless Chrome is not here: a picture stands in.
 	ws.Exec = func(ctx context.Context, argv []string, o env.ExecOpts) (execx.Result, error) {
 		if len(argv) > 3 && argv[3] == "brine-still" {
+			var in []byte
+			if o.Stdin != nil {
+				in, _ = io.ReadAll(o.Stdin)
+			}
 			f.mu.Lock()
 			f.stills++
+			f.stillIn = append(f.stillIn, string(in))
+			f.stillArgv = append(f.stillArgv, strings.Join(argv, " "))
+			d := f.stillDelay
 			f.mu.Unlock()
+			time.Sleep(d)
 			return execx.Result{Stdout: fakebridge.PNG}, nil
 		}
 		return run(ctx, argv, o)

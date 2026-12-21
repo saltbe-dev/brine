@@ -80,6 +80,10 @@ type tunnel struct {
 	ports   []int
 	streams map[uint32]*tstream
 	up      bool
+	// ready: up, with the ports and the settings sent (this connection);
+	// worked: it connected since the loop last looked.
+	ready, worked bool
+	poke          chan struct{} // connect now, without waiting out the backoff
 }
 
 type tstream struct {
@@ -233,12 +237,16 @@ func (b *Bridge) startTunnel(l Link) {
 	if t := b.tunnels[l.Project]; t != nil {
 		if t.link == l.ID {
 			b.mu.Unlock()
+			select {
+			case t.poke <- struct{}{}:
+			default:
+			}
 			return
 		}
 		t.cancel()
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	t := &tunnel{project: l.Project, link: l.ID, cancel: cancel, done: make(chan struct{}), streams: map[uint32]*tstream{}}
+	t := &tunnel{project: l.Project, link: l.ID, cancel: cancel, done: make(chan struct{}), streams: map[uint32]*tstream{}, poke: make(chan struct{}, 1)}
 	b.tunnels[l.Project] = t
 	b.mu.Unlock()
 	go func() {
@@ -249,7 +257,23 @@ func (b *Bridge) startTunnel(l Link) {
 			delete(b.tunnels, l.Project)
 		}
 		b.mu.Unlock()
+		select {
+		case <-t.poke: // asked for while it was ending: a new one
+			if ctx.Err() == nil {
+				b.startTunnel(l)
+			}
+		default:
+		}
 	}()
+}
+
+// KeepTunnel opens a linked project's tunnel again when it ended (Vicent
+// closed the project, then brought it back): called when the person opens
+// the project's page in the tab. A tunnel that runs is only woken.
+func (b *Bridge) KeepTunnel(ctx context.Context, l Link) {
+	if x, err := b.Sessions.Get(ctx, l.Session); err == nil && x.Status == store.StatusRunning {
+		b.startTunnel(l)
+	}
 }
 
 // StopTunnel closes a project's tunnel and waits for it.
@@ -275,11 +299,17 @@ func (b *Bridge) runTunnel(ctx context.Context, t *tunnel) {
 		if errors.Is(err, errTunnelEnd) || ctx.Err() != nil {
 			return
 		}
+		t.mu.Lock()
+		if t.worked {
+			attempt, t.worked = 0, false // a cut after a good connection: soon again
+		}
+		t.mu.Unlock()
 		wait := min(time.Duration(attempt+1)*time.Second, 15*time.Second)
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(wait):
+		case <-t.poke: // a project opened: now
 		}
 	}
 }
@@ -339,10 +369,15 @@ func (b *Bridge) tunnelOnce(ctx context.Context, t *tunnel) error {
 	ports := b.tunnelPorts(ctx, x, l.DevPort)
 	t.setPorts(ports, true)
 	defer t.setPorts(nil, false)
+	// The ports, then the settings, first thing: Vicent's dev server
+	// may be starting with them.
 	if err := sendPorts(ports); err != nil {
 		return err
 	}
 	b.sendSettings(ctx, l)
+	t.mu.Lock()
+	t.ready, t.worked = true, true
+	t.mu.Unlock()
 	// The list, the session and the link, every few seconds; idle streams.
 	go func() {
 		tick := time.NewTicker(b.tunnelEvery())
@@ -364,6 +399,7 @@ func (b *Bridge) tunnelOnce(ctx context.Context, t *tunnel) error {
 				_ = sendPorts(now)
 			}
 			t.closeIdle(func(id uint32) { _ = send(websocket.MessageBinary, frame(tunClose, id, nil)) })
+			b.fillStills(l, nil) // the frames still without a picture (at most every stillEvery)
 		}
 	}()
 	for {
@@ -584,7 +620,33 @@ func (t *tunnel) closeIdle(tell func(uint32)) {
 func (t *tunnel) setPorts(p []int, up bool) {
 	t.mu.Lock()
 	t.ports, t.up = p, up
+	if !up {
+		t.ready = false
+	}
 	t.mu.Unlock()
+}
+
+// waitTunnel waits, at most d, until a project's tunnel is up with its
+// ports and settings sent; it reports whether it is.
+func (b *Bridge) waitTunnel(ctx context.Context, project string, d time.Duration) bool {
+	end := time.Now().Add(d)
+	for {
+		b.mu.Lock()
+		t := b.tunnels[project]
+		b.mu.Unlock()
+		if t != nil {
+			t.mu.Lock()
+			ok := t.ready
+			t.mu.Unlock()
+			if ok {
+				return true
+			}
+		}
+		if time.Now().After(end) || ctx.Err() != nil {
+			return false
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 func (t *tunnel) getPorts() []int {

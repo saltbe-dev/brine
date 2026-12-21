@@ -320,7 +320,7 @@ func TestViewOnlyBridge(t *testing.T) {
 		{"POST", "/api/v1/vicent/bridge/open"}, {"POST", "/api/v1/vicent/bridge/p1/review"},
 		{"POST", "/api/v1/vicent/bridge/p1/accept"}, {"POST", "/api/v1/vicent/bridge/p1/undo"},
 		{"POST", "/api/v1/vicent/bridge/p1/settings"},
-		{"GET", "/api/v1/vicent/bridge/p1/references"}, {"POST", "/api/v1/vicent/bridge/p1/references"},
+		{"GET", "/api/v1/vicent/bridge/p1/references"}, {"GET", "/api/v1/vicent/bridge/p1/settings"}, {"POST", "/api/v1/vicent/bridge/p1/references"},
 		{"POST", "/api/v1/vicent/bridge/p1/references/p-x/refresh"}, {"DELETE", "/api/v1/vicent/bridge/p1/references/p-x"},
 	} {
 		if w := e.do(c[0], lan, c[1], dev, `{}`); w.Code != 403 {

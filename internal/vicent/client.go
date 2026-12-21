@@ -260,6 +260,8 @@ type FrameState struct {
 	// View: live, sample or still (contract v1.1); Reason in plain words.
 	View   string `json:"view,omitempty"`
 	Reason string `json:"reason,omitempty"`
+	// Still: Vicent has a picture of it (PUT …/frames/{fid}/still).
+	Still bool `json:"still"`
 }
 
 func (c *client) project(ctx context.Context, id string) (p ProjectState, err error) {

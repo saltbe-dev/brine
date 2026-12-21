@@ -4,6 +4,7 @@
 package fakebridge
 
 import (
+	"archive/zip"
 	"bytes"
 	"encoding/json"
 	"fmt"
@@ -32,9 +33,10 @@ type Meta struct {
 
 // Frame is a screen in a project.
 type Frame struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Path string `json:"path"`
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Path  string `json:"path"`
+	Still bool   `json:"still"`
 }
 
 // Project is one copy of a session's site.
@@ -93,6 +95,15 @@ type Server struct {
 	n        int
 	// Calls lists "METHOD path" of every call, for tests.
 	Calls []string
+	// NoStills answers 404 to PUT …/still: a Vicent from before it.
+	NoStills bool
+	// StillPuts lists "project frame-path" of each picture put.
+	StillPuts []string
+	// Bodies are the last JSON Brine sent, as sent: "clis" (the whole
+	// body), "open-meta" and "reference-meta" (the multipart "meta" parts).
+	Bodies map[string][]byte
+	// RefuseCLIs answers 400 to PUT /api/brine/clis.
+	RefuseCLIs bool
 	// CLIs is the last PUT /api/brine/clis, as sent.
 	CLIs json.RawMessage
 }
@@ -235,6 +246,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			b, _ := io.ReadAll(part)
 			switch {
 			case i == 0 && part.FormName() == "meta":
+				s.keep("reference-meta", b)
 				var m struct{ Name, Commit string }
 				if json.Unmarshal(b, &m) != nil || m.Name == "" || m.Commit == "" {
 					http.Error(w, "meta", 400)
@@ -266,11 +278,39 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		delete(p.Refs, r.PathValue("ref"))
 		w.WriteHeader(204)
 	}))
+	mux.HandleFunc("PUT /api/brine/projects/{id}/frames/{fid}/still", s.with(func(w http.ResponseWriter, r *http.Request, p *Project) {
+		if s.NoStills {
+			http.NotFound(w, r)
+			return
+		}
+		b, _ := io.ReadAll(r.Body)
+		if r.Header.Get("Content-Type") != "image/png" || !bytes.HasPrefix(b, []byte("\x89PNG")) {
+			http.Error(w, "png", 400)
+			return
+		}
+		for i, f := range p.Frames {
+			if f.ID == r.PathValue("fid") {
+				p.Frames[i].Still = true
+				s.StillPuts = append(s.StillPuts, p.ID+" "+f.Path)
+				w.WriteHeader(204)
+				return
+			}
+		}
+		http.NotFound(w, r)
+	}))
 	mux.HandleFunc("PUT /api/brine/clis", func(w http.ResponseWriter, r *http.Request) {
+		if s.RefuseCLIs {
+			http.Error(w, "resets_at", 400)
+			return
+		}
 		var req struct {
 			CLIs json.RawMessage `json:"clis"`
 		}
-		if json.NewDecoder(r.Body).Decode(&req) != nil || len(req.CLIs) == 0 || req.CLIs[0] != '[' {
+		raw, _ := io.ReadAll(r.Body)
+		s.mu.Lock()
+		s.keep("clis", raw)
+		s.mu.Unlock()
+		if json.Unmarshal(raw, &req) != nil || len(req.CLIs) == 0 || req.CLIs[0] != '[' {
 			http.Error(w, "clis", 400)
 			return
 		}
@@ -343,6 +383,9 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(part)
 		switch {
 		case i == 0 && part.FormName() == "meta":
+			s.mu.Lock()
+			s.keep("open-meta", b)
+			s.mu.Unlock()
 			if err := json.Unmarshal(b, &meta); err != nil {
 				http.Error(w, err.Error(), 400)
 				return
@@ -397,9 +440,19 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	p.Meta, p.Base, p.Head, p.Frames, p.Stills = meta, meta.Base, meta.Base, nil, zipNames(stills)
+	// The frames it had stay (as Vicent keeps a project's canvas); the
+	// copy's paths are added; those in the stills have a picture.
+	p.Meta, p.Base, p.Head, p.Stills = meta, meta.Base, meta.Base, zipNames(stills)
+	pictured := stillPaths(stills)
 	for _, path := range meta.Paths {
-		addFrame(p, "", path)
+		f := addFrame(p, "", path)
+		if pictured[path] {
+			for i := range p.Frames {
+				if p.Frames[i].ID == f.ID {
+					p.Frames[i].Still = true
+				}
+			}
+		}
 	}
 	reply(w, code, map[string]string{"id": p.ID, "path": "/p/" + p.ID})
 }
@@ -535,4 +588,44 @@ func Multipart(meta Meta, bundle []byte) (string, *bytes.Buffer) {
 	_, _ = bw.Write(bundle)
 	_ = mw.Close()
 	return mw.FormDataContentType(), &b
+}
+
+// stillPaths are the pages the stills part pictures (its paths.json).
+func stillPaths(z []byte) map[string]bool {
+	out := map[string]bool{}
+	zr, err := zip.NewReader(bytes.NewReader(z), int64(len(z)))
+	if err != nil {
+		return out
+	}
+	for _, f := range zr.File {
+		if f.Name != "paths.json" {
+			continue
+		}
+		rc, err := f.Open()
+		if err != nil {
+			return out
+		}
+		var m map[string]string
+		_ = json.NewDecoder(rc).Decode(&m)
+		rc.Close()
+		for _, p := range m {
+			out[p] = true
+		}
+	}
+	return out
+}
+
+// keep records a body Brine sent (s.mu held).
+func (s *Server) keep(name string, b []byte) {
+	if s.Bodies == nil {
+		s.Bodies = map[string][]byte{}
+	}
+	s.Bodies[name] = append([]byte(nil), b...)
+}
+
+// Body is the last body of that name (Bodies).
+func (s *Server) Body(name string) []byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.Bodies[name]
 }

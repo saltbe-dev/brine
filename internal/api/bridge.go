@@ -24,6 +24,7 @@ func (s *Server) bridgeRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/vicent/bridge/{project}/undo", s.bridgeUndo)
 	mux.HandleFunc("POST /api/v1/vicent/bridge/{project}/agent", s.bridgeAgent)
 	mux.HandleFunc("POST /api/v1/vicent/bridge/{project}/settings", s.bridgeSettings)
+	mux.HandleFunc("GET /api/v1/vicent/bridge/{project}/settings", s.bridgeSettingsFiles)
 	mux.HandleFunc("POST /api/v1/vicent/bridge/{project}/start-server", s.bridgeStartServer)
 	mux.HandleFunc("GET /api/v1/vicent/bridge/{project}/references", s.bridgeReferences)
 	mux.HandleFunc("POST /api/v1/vicent/bridge/{project}/references", s.bridgeAddReference)
@@ -135,6 +136,7 @@ func (s *Server) bridgeGet(w http.ResponseWriter, r *http.Request) {
 		bridgeErr(w, vicent.ErrNoLink)
 		return
 	}
+	s.Bridge.KeepTunnel(r.Context(), l) // back after Vicent restored the project
 	out := map[string]any{"project": p, "session": l.Session, "settings": l.Settings, "accepted": l.Accepted,
 		"tunnel": s.Bridge.Tunnel(p), "review": nil, "server": s.Bridge.ServerUp(r.Context(), l), "run": s.Bridge.RunOf(r.Context(), p)}
 	if x, err := s.M.Get(r.Context(), l.Session); err == nil {
@@ -233,6 +235,20 @@ func (s *Server) bridgeSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+// bridgeSettingsFiles: GET …/settings → {files}: names, never values (to
+// ask about them again, when Vicent's page asks).
+func (s *Server) bridgeSettingsFiles(w http.ResponseWriter, r *http.Request) {
+	if !s.needBridge(w, r) {
+		return
+	}
+	files, err := s.Bridge.SettingsFiles(r.Context(), r.PathValue("project"))
+	if err != nil {
+		bridgeErr(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"files": files})
 }
 
 // bridgeStartServer: POST …/start-server: the session's agent starts its

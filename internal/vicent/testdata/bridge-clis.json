@@ -1,0 +1,73 @@
+{
+  "clis": [
+    {
+      "id": "claude",
+      "name": "Claude Code",
+      "connected": true,
+      "limited": false,
+      "resets_at": 0,
+      "models": [
+        {
+          "id": "default",
+          "name": "Default"
+        },
+        {
+          "id": "fable",
+          "name": "Fable"
+        },
+        {
+          "id": "opus",
+          "name": "Opus"
+        },
+        {
+          "id": "sonnet",
+          "name": "Sonnet"
+        },
+        {
+          "id": "haiku",
+          "name": "Haiku",
+          "cheap": true
+        }
+      ]
+    },
+    {
+      "id": "codex",
+      "name": "Codex",
+      "connected": true,
+      "limited": true,
+      "resets_at": 1797880850000,
+      "models": [
+        {
+          "id": "default",
+          "name": "Default"
+        }
+      ]
+    },
+    {
+      "id": "gemini",
+      "name": "Gemini CLI",
+      "connected": true,
+      "limited": false,
+      "resets_at": 0,
+      "models": [
+        {
+          "id": "default",
+          "name": "Default"
+        }
+      ]
+    },
+    {
+      "id": "antigravity",
+      "name": "Antigravity",
+      "connected": true,
+      "limited": false,
+      "resets_at": 0,
+      "models": [
+        {
+          "id": "default",
+          "name": "Default"
+        }
+      ]
+    }
+  ]
+}

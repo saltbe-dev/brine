@@ -64,6 +64,10 @@ type Bridge struct {
 	// often its list and life are checked (default 5 s).
 	Tunnels     TunnelHooks
 	TunnelEvery time.Duration
+	// Cookies are the person's own for a session's port, as their preview
+	// last sent them (preview.Service.CookiesFor), for pictures of pages
+	// behind a sign-in. They go to the session's container only.
+	Cookies func(session string, port int) string
 	// Refs reach the repositories sent as references (references.go).
 	Refs RefHooks
 
@@ -71,7 +75,9 @@ type Bridge struct {
 	reviews map[string]*Pending // by project
 	tunnels map[string]*tunnel  // by project
 	kick    chan struct{}       // RunCLIs
-	linkMu  sync.Mutex          // the stored links
+	stillMu sync.Mutex
+	stills  map[string]*stillState // by link (stills.go)
+	linkMu  sync.Mutex             // the stored links
 }
 
 // Events.
@@ -483,12 +489,27 @@ func (b *Bridge) Open(ctx context.Context, r OpenRequest) (o Opened, err error) 
 	if meta.Missing == nil {
 		meta.Missing = []string{}
 	}
+	// Pictures go with the copy when they are ready at once; else the copy
+	// opens first and they follow, frame by frame (fillStills).
 	var extra []extraPart
+	var pending chan []shot
 	if o.Server {
 		b.step(x.ID, "open", "stills", nil)
-		if z, n := stills(ctx, ws, port, meta.Paths); n > 0 {
-			extra = append(extra, extraPart{"stills", "application/zip", z})
-			o.Stills = n
+		pending = make(chan []shot, 1)
+		sctx, scancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
+		cookie := b.cookies(x.ID, port)
+		go func() {
+			defer scancel()
+			pending <- takeStills(sctx, ws, port, meta.Paths, cookie)
+		}()
+		select {
+		case sh := <-pending:
+			if z, n := zipStills(sh); n > 0 {
+				extra = append(extra, extraPart{"stills", "application/zip", z})
+				o.Stills = n
+			}
+			pending = nil
+		case <-time.After(stillWait):
 		}
 	}
 	b.step(x.ID, "open", "sending", nil)
@@ -511,9 +532,21 @@ func (b *Bridge) Open(ctx context.Context, r OpenRequest) (o Opened, err error) 
 	b.dropReview(got.ID, "replaced")
 	b.step(x.ID, "open", "tunnel", nil)
 	b.startTunnel(l)
+	// The site's API calls go through it: a moment for it, then on anyway.
+	if b.Tunnels.Dial != nil {
+		b.waitTunnel(ctx, got.ID, tunnelWait)
+	}
+	b.fillStills(l, pending)
 	o.Project, o.Path, o.Missing, o.Session, o.Settings = got.ID, "/p/"+got.ID, snap.Missing, x.Name, answer
 	return o, nil
 }
+
+// tunnelWait is how long opening waits for the tunnel; stillWait for the
+// pictures, before the copy goes without them.
+var (
+	tunnelWait = 10 * time.Second
+	stillWait  = 3 * time.Second
+)
 
 func cleanFiles(in []string) []string {
 	out := []string{}
@@ -991,45 +1024,63 @@ func likelyPort(ports []int) int {
 // MaxStills bounds the stills sent with a copy, all together.
 const MaxStills = 20 << 20
 
-// stills takes pictures of each screen (at most 5) as the session's own
-// server shows it, for Vicent to show at once: a zip of "<n>.png"
-// (1280×800), "<n>-phone.png" (390×844) and "paths.json"
-// ({"0.png":"/login","0-phone.png":"/login"}). Any that fails is left out.
-func stills(ctx context.Context, ws session.Workspace, port int, paths []string) ([]byte, int) {
-	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
-	names := map[string]string{}
+// shot is one picture of a page: 1280×800, or 390×844 when phone.
+type shot struct {
+	path  string
+	phone bool
+	png   []byte
+}
+
+// takeStills takes pictures of each screen (at most 5), at both sizes, as
+// the session's own server shows it to the person (cookie: theirs). Any
+// that fails is left out.
+func takeStills(ctx context.Context, ws session.Workspace, port int, paths []string, cookie string) []shot {
+	var out []shot
 	total := 0
 	for i, p := range paths {
 		if i == 5 {
 			break
 		}
-		for _, size := range []struct {
-			suffix string
-			w, h   int
-		}{{"", 1280, 800}, {"-phone", 390, 844}} {
-			png, err := ws.Still(ctx, port, p, size.w, size.h)
+		for _, phone := range []bool{false, true} {
+			w, h := 1280, 800
+			if phone {
+				w, h = 390, 844
+			}
+			png, err := ws.Still(ctx, port, p, w, h, cookie)
 			if err != nil || total+len(png) > MaxStills {
 				continue
 			}
-			name := strconv.Itoa(i) + size.suffix + ".png"
-			w, err := zw.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store})
-			if err != nil {
-				continue
-			}
-			_, _ = w.Write(png)
-			names[name] = p
+			out = append(out, shot{p, phone, png})
 			total += len(png)
 		}
 	}
-	if len(names) == 0 {
+	return out
+}
+
+// zipStills is the copy's "stills" part: "<n>.png" (1280×800),
+// "<n>-phone.png" (390×844) and "paths.json"
+// ({"0.png":"/login","0-phone.png":"/login"}); n counts the pages.
+func zipStills(shots []shot) ([]byte, int) {
+	if len(shots) == 0 {
 		return nil, 0
 	}
-	shots := 0
-	for n := range names {
-		if !strings.HasSuffix(n, "-phone.png") {
-			shots++
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	names := map[string]string{}
+	index := map[string]int{}
+	for _, s := range shots {
+		n, ok := index[s.path]
+		if !ok {
+			n = len(index)
+			index[s.path] = n
 		}
+		name := strconv.Itoa(n) + map[bool]string{true: "-phone", false: ""}[s.phone] + ".png"
+		w, err := zw.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store})
+		if err != nil {
+			continue
+		}
+		_, _ = w.Write(s.png)
+		names[name] = s.path
 	}
 	m, _ := json.Marshal(names)
 	if w, err := zw.Create("paths.json"); err == nil {
@@ -1038,7 +1089,7 @@ func stills(ctx context.Context, ws session.Workspace, port int, paths []string)
 	if zw.Close() != nil {
 		return nil, 0
 	}
-	return buf.Bytes(), max(shots, 1)
+	return buf.Bytes(), len(index)
 }
 
 // sendSettings gives the app's settings to Vicent for the project, when the
@@ -1059,6 +1110,24 @@ func (b *Bridge) sendSettings(ctx context.Context, l Link) {
 	if err := b.client().env(ctx, l.Project, vars); err != nil && b.Log != nil {
 		b.Log.Warn("vicent: could not give the app's settings to Vicent", "project", l.Project, "err", err)
 	}
+}
+
+// SettingsFiles are the app's .env files of a linked project, with the
+// names of their settings (never values), to ask the question again.
+func (b *Bridge) SettingsFiles(ctx context.Context, project string) ([]session.SettingsFile, error) {
+	l, ok := b.LinkFor(ctx, project)
+	if !ok {
+		return nil, ErrNoLink
+	}
+	ws, err := b.Sessions.Workspace(ctx, l.Session)
+	if err != nil {
+		return nil, err
+	}
+	files, _, err := ws.Settings(ctx, l.Dir)
+	if files == nil {
+		files = []session.SettingsFile{}
+	}
+	return files, err
 }
 
 // SetSettings changes the answer about the app's settings: yes gives them

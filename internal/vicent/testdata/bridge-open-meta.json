@@ -1,0 +1,15 @@
+{
+  "link": "<link>",
+  "name": "web",
+  "session": "web",
+  "base": "<commit>",
+  "dir": "",
+  "paths": [
+    "/login",
+    "/"
+  ],
+  "missing": [
+    ".env.local"
+  ],
+  "replace": false
+}
