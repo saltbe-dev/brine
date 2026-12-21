@@ -3,6 +3,22 @@
 Brine's notable changes. Versions are tagged when a release is made; until then the next
 version is listed as unreleased.
 
+## Unreleased
+
+- **Open in Vicent.** A session's preview has **Open in Vicent**: the site's screens open in
+  Vicent's canvas on a copy of the session's code (uncommitted work included; ignored and
+  `.env` files never go), starting with the page the preview shows. Redesign there, then
+  **Send to Brine**: **Review changes from Vicent** shows the files and their diff, and
+  nothing enters the session before **Bring into session**, which makes one commit on the
+  session's branch and can be undone. If the session changed the same lines meanwhile,
+  nothing is applied and the review offers **Ask the agent to merge**. A screen always opens:
+  the copy reaches the session's own servers (API, database) through a tunnel to that session
+  only, can use the app's `.env` settings if you say yes (asked once, names only; never saved
+  by Vicent and never in Brine's logs), and shows a still of the page while it gets ready.
+  Brine's agent and MCP clients get tools for the same, so "send the login screen to Vicent
+  and make it more modern" works by conversation; bringing changes back always stops at your
+  review. Not for view-only devices.
+
 ## 0.7.0 (2026-12-21)
 
 - **Vicent.** A new **Vicent** tab brings Saltbe's creative copilot (screen design, photos and

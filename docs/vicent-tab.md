@@ -16,6 +16,10 @@ is not part of this repository.
 | `cmd/brine-launch/app.go`                       | `brine-launch app start\|status\|stop --name vicent`: runs `vicent up` in tmux, writes the secret file.            |
 | `internal/api/vicent.go`                        | `/api/v1/vicent…` (status, install, cancel, start, restart, link, remove, menu).                                   |
 | `ui/src/components/vicent.tsx`, `lib/vicent.ts` | Menu item, presentation, states, the frame kept across tabs, the card in Settings → Storage.                       |
+| `internal/session/bridge*.go`                   | The bridge's session side: snapshot, settings, stills, fetch, review, apply; all in the session's container.       |
+| `internal/vicent/bridge.go`, `tunnel.go`        | The bridge: links, open, review, accept, undo, the tunnel; `fakebridge` is a fake of Vicent's `/api/brine`.        |
+| `internal/orch/vicent.go`                       | The agent's and MCP's `vicent_*` tools.                                                                            |
+| `ui/src/components/bridge.tsx`, `lib/bridge.ts` | Open in Vicent, its questions and steps, the review, the copy's bar.                                               |
 
 ## Install
 
@@ -135,3 +139,73 @@ download), for every user. Static builds of `ffmpeg` and `ffprobe` are about 80 
 42 MB archive, GPLv3). So they travel with Vicent's release, if it ships them, and are mounted
 only in its container: nothing for users without Vicent, and the release that distributes
 them carries their license.
+
+## The bridge: a session's site in Vicent, and back
+
+Contract v1 and v1.1 ("a screen always opens"), built on both sides. From a session's preview,
+**Open in Vicent** opens the site's screens in Vicent on a **copy**; **Send to Brine** brings
+the changes back through **Review changes from Vicent**, and nothing enters the session before
+**Bring into session**. Not for view-only devices: the API refuses them, reads included.
+
+### Code crossing
+
+- Every git command runs in the session's own container, with `core.fsmonitor=false` and
+  `core.hooksPath=/dev/null`; Brine never runs git or project code on this computer, and never
+  writes into Vicent's home. Bundles go over HTTP to Vicent's port 7633 with `X-Vicent-Embed`,
+  through the container (`preview.Service.DialApp`). The proxy answers 404 to a browser asking
+  for `/api/brine` however it is spelled.
+- **Out:** a commit without parents of the work tree as it is (tracked, changed and new files
+  git does not ignore), built in a throwaway index and kept at `refs/brine/vicent/<link>/base`:
+  the session's index, branch, stash and files do not move. `.env`, `.env.*` and `.envrc` never
+  go, even when tracked (`.env.example`, `.sample`, `.template`, `.dist`, `.defaults` do);
+  their names are told in `missing`. Symlinks go as links. Cap: 100 MB of bundle.
+- `link` is `sha256(instance, session id, app folder)`, 24 hex. The app folder is the working
+  directory of the preview port's server (`brine-launch ports` reports it).
+- **Back:** `base..head` is fetched into `refs/brine/vicent/<link>/theirs` only if head
+  descends from the base. A new `vicent.json`, `.vicent/` or `.env*` from Vicent is left out.
+  The review is the diff of base..theirs, and the three-way merge against the work tree as it
+  is now (`git merge-tree`). With a conflict nothing changes; the review lists the files and
+  offers **Ask the agent to merge**, which tells the session's CLI the two commit ids and the
+  file names, never content.
+- **Accept:** waits while the session's agent works (says so). The files change in place
+  (`read-tree -m -u`, which refuses to overwrite a file changed meanwhile) and one commit on
+  the session's branch (made with `commit-tree`: no hooks) holds the files that changed, as
+  they are after the merge; the rest of the work stays as it was, staged or not. Then Vicent
+  hears `returned {head}` (retried later if it cannot be reached). **Undo** is the same merge
+  backwards, as a new commit; the session's later work stays.
+- Opening again the same session and app reuses the project; with unsent changes Brine asks
+  first (Open Vicent, or Replace with the session's code).
+
+### A screen always opens (v1.1)
+
+1. **The tunnel.** After a copy opens, Brine's server opens a WebSocket to
+   `GET /api/brine/projects/{id}/tunnel` (Vicent never dials Brine). Frames, as Brine built
+   them: text `{"ports":[…]}` from Brine at the start and on every change; binary
+   `kind(1) stream(4, big-endian, chosen by Vicent) payload`: `1` open (2-byte port, Vicent →
+   Brine), `2` data (≤ 32 KiB), `3` close (either side). Brine dials only listed ports, only
+   in that session's container (`brine-launch dial`); the dev server's own port, 7633 and 7634
+   are never listed. At most 64 streams, 5 idle minutes each; a stream that does not drain is
+   closed. The tunnel checks the list, the session and the link every 5 s, ends when the
+   session stops, the link moves on, or Vicent closes it normally (the project closed), and
+   never wakes Vicent. A session that is off is resumed when the person asks; when its server
+   is not running, the copy's bar offers **Start the session's server** (its agent is asked).
+2. **The app's settings.** When the app's folder has `.env`, `.env.development`, `.env.local`
+   or `.env.development.local`, Open asks once per session and app, with file and variable
+   names only. On yes, the values are read in the session's container each time the tunnel
+   comes up and sent to `POST /api/brine/projects/{id}/env {vars}`; Brine stores only the
+   answer, never the values, and never puts them in a log, event, audit entry or error. The
+   bar's **Stop using the app's settings** sends `{vars:{}}`. A no still opens the screen.
+3. Vicent repairs its copy in a preview-only layer (Vicent's side).
+4. **Stills.** When the session's server answers, Brine takes a picture of each screen (at most 5) with the image's headless Chrome in the session's container and sends part `stills`: a
+   zip of `<n>.png` and `paths.json` (`{"0.png":"/login"}`), 20 MB at most. A failure only
+   leaves them out.
+
+### By conversation
+
+`vicent_open`, `vicent_add_screen`, `vicent_ask`, `vicent_status`, `vicent_look` (answers with
+the PNG), `vicent_cancel` follow the autonomy rules and are audited. `vicent_propose` only
+prepares the review and notifies full-access devices: nothing is applied, in every mode.
+
+Audit actions: `open_in_vicent`, `review_from_vicent`, `accept_from_vicent`,
+`undo_from_vicent`, `vicent_to_agent`, `vicent_settings` (yes/no), `vicent_start_server`, and
+the tools' own.
