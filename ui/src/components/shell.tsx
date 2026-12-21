@@ -26,6 +26,7 @@ import { useMemoryOn } from "../lib/memory";
 import { useReadOnly } from "../lib/me";
 import { dock, useDock } from "../lib/brine-dock";
 import { useUpdate } from "../lib/update";
+import { VicentNav } from "./vicent";
 
 // ---------- search (shared by the sidebar and the session list) ----------
 
@@ -270,6 +271,7 @@ export function Sidebar({
           }
         />
       )}
+      <VicentNav current={route.name === "vicent"} go={go} />
       {/* No count: memory is not an inbox. Off: nothing about it shows. */}
       {memoryOn ? (
         <Nav icon="memory" label="Memory" current={route.name === "memory"} onClick={() => go("/memory")} />
@@ -495,12 +497,18 @@ export function AppShell({
   actions,
   children,
   onError,
+  bare,
+  height,
 }: {
   route: Route;
   title: ReactNode;
   actions?: ReactNode;
   children: ReactNode;
   onError: (m: string) => void;
+  /** The page fills the whole area: no top bar on a computer (a phone keeps it, for the menu). */
+  bare?: boolean;
+  /** A height in pixels instead of the screen's (above a phone's keyboard). */
+  height?: number | null;
 }) {
   const [drawer, setDrawer] = useState(false);
   useShortcuts();
@@ -512,12 +520,17 @@ export function AppShell({
   }, [drawer]);
 
   return (
-    <div className="tank flex h-dvh gap-2.5 lg:p-2.5">
+    <div className="tank flex h-dvh gap-2.5 lg:p-2.5" style={height ? { height } : undefined}>
       <aside className="side hidden w-[264px] shrink-0 lg:flex" aria-label="Sidebar">
         <Sidebar route={route} onError={onError} />
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="pt-safe flex min-h-[52px] shrink-0 items-center gap-2 px-3 lg:px-1.5 lg:pl-2.5">
+        <header
+          className={cn(
+            "pt-safe flex min-h-[52px] shrink-0 items-center gap-2 px-3 lg:px-1.5 lg:pl-2.5",
+            bare && "lg:hidden",
+          )}
+        >
           <button
             type="button"
             className="icon-btn -ml-1 lg:hidden"
@@ -530,7 +543,11 @@ export function AppShell({
           {actions}
           <AskBrineButton />
         </header>
-        <main className="scroll px-3 pb-24 lg:px-1.5 lg:pb-6 lg:pl-2.5">{children}</main>
+        {bare ? (
+          <main className="relative flex min-h-0 flex-1 flex-col">{children}</main>
+        ) : (
+          <main className="scroll px-3 pb-24 lg:px-1.5 lg:pb-6 lg:pl-2.5">{children}</main>
+        )}
       </div>
       {drawer ? (
         <div className="fixed inset-0 z-40 lg:hidden" role="presentation">

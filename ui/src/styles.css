@@ -2321,3 +2321,69 @@ body {
     border-radius: 12px;
   }
 }
+
+/* ---------- Vicent tab */
+.vicent-mark {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  flex: none;
+  border-radius: 14px;
+  border: 1px solid var(--line-2);
+  background: var(--pop);
+  color: var(--t1);
+}
+.vicent-facts li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  line-height: 1.45;
+}
+.vicent-facts li svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--t3);
+}
+.vicent-soon {
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+  color: var(--t2);
+  font-size: 13px;
+}
+.vicent-bar {
+  position: relative;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--line);
+}
+.vicent-bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: var(--color-accent-500);
+  transition: width 0.3s ease;
+}
+.vicent-bar i.indef {
+  animation: vicent-indef 1.2s ease-in-out infinite alternate;
+}
+@keyframes vicent-indef {
+  from {
+    left: 0;
+  }
+  to {
+    left: 92%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vicent-bar i,
+  .vicent-bar i.indef {
+    transition: none;
+    animation: none;
+  }
+}

@@ -57,6 +57,8 @@ const PATHS = {
   memory: `<path d="M12 3.5a6 6 0 0 0-3.5 10.9v2.6h7v-2.6A6 6 0 0 0 12 3.5zM9.5 20.5h5"/>`,
   file: `<path d="M7 3.5h7l4.5 4.5v11a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5z"/><path d="M13.5 3.5V8.5h5"/>`,
   cursor: `<path d="M5.5 3.5 19 10l-6 1.8L10.2 18z"/><path d="m13.2 12 5.3 5.3"/>`,
+  // A "V" whose second stroke stops short of a spark: Vicent.
+  vicent: `<path d="M4 5.5 12 19.5l4.6-8"/><path d="M18.5 3v5M16 5.5h5"/>`,
   pin: `<path d="M9 3.5h6l-1 5.5 3 3v1.5H7V12l3-3zM12 13.5v7"/>`,
 } as const;
 

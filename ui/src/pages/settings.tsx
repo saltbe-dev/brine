@@ -48,6 +48,7 @@ import { LanguagePicker } from "../components/language";
 import { LocalAIPanel } from "../components/local-ai";
 import { AppShell, PageTitle } from "../components/shell";
 import { Switch } from "../components/status";
+import { VicentStorage } from "../components/vicent";
 
 const TABS: Record<SettingsTab, { label: string; icon: IconName; lead: string }> = {
   accounts: {
@@ -994,6 +995,8 @@ function StorageTab({ onError }: { onError: (m: string) => void }) {
           </button>
         </div>
       </section>
+
+      <VicentStorage onError={onError} />
 
       <section className="card divide">
         <Row

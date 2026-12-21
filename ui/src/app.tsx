@@ -14,6 +14,7 @@ import { BrineDock, BrinePage } from "./pages/brine";
 import { dock, useDock } from "./lib/brine-dock";
 import { ApprovalDock } from "./components/agent";
 import { ConnectRequests } from "./components/connect-requests";
+import { VicentHost, VicentPage } from "./components/vicent";
 import { setMe, useReadOnly } from "./lib/me";
 import { useNotifications } from "./lib/notify";
 
@@ -98,6 +99,7 @@ export function App() {
   else if (route.name === "memory") page = <MemoryPage route={route} id={route.id} onError={onError} />;
   else if (route.name === "settings") page = <SettingsPage route={route} tab={route.tab} onError={onError} />;
   else if (route.name === "welcome") page = <WelcomePage onError={onError} />;
+  else if (route.name === "vicent") page = <VicentPage route={route} onError={onError} />;
   else page = <SessionsPage route={route} view={route.view} onError={onError} />;
 
   return (
@@ -107,6 +109,8 @@ export function App() {
         <>
           <Notifier />
           <ReadOnlyBanner />
+          {/* Kept across tabs, so coming back to Vicent does not load it again. */}
+          <VicentHost route={route} />
           {docked && route.name !== "brine" ? <BrineDock onError={onError} /> : null}
           {/* Ask Brine shows them inside the conversation. */}
           {docked || route.name === "brine" ? null : <ApprovalDock onError={onError} />}
