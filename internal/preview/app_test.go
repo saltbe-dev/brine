@@ -685,3 +685,22 @@ func TestAppPrivatePath(t *testing.T) {
 		t.Fatalf("DialApp: %q", b)
 	}
 }
+
+// A connection Brine closed ends in an error, never EOF: on EOF the reverse
+// proxy would half-close a WebSocket and keep the request open until the
+// browser closes its side (a revoked device's socket would stay counted).
+func TestExecConnClosedIsNotEOF(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &execConn{out: r, in: w, done: make(chan struct{})}
+	w.Close() // the dial process went away
+	if _, err := c.Read(make([]byte, 1)); err != io.EOF {
+		t.Fatalf("the port closing its side: %v, want EOF", err)
+	}
+	c.closed.Store(true)
+	if _, err := c.Read(make([]byte, 1)); err == io.EOF || err == nil {
+		t.Fatalf("after Close: %v", err)
+	}
+}

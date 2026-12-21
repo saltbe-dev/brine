@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -334,9 +335,21 @@ type execConn struct {
 	done    chan struct{}
 	release func()
 	once    sync.Once
+	closed  atomic.Bool
 }
 
-func (c *execConn) Read(p []byte) (int, error)  { return c.out.Read(p) }
+// Read reads what the port sends. After Close, the end of the stream is an
+// error, not EOF: an upgraded connection (a WebSocket) that Brine ends, a
+// revoked device's, must end on both sides. On EOF, the reverse proxy would
+// only half-close the browser's side and wait for the browser to close its
+// own, holding the request open.
+func (c *execConn) Read(p []byte) (int, error) {
+	n, err := c.out.Read(p)
+	if err == io.EOF && c.closed.Load() {
+		err = net.ErrClosed
+	}
+	return n, err
+}
 func (c *execConn) Write(p []byte) (int, error) { return c.in.Write(p) }
 
 // CloseWrite ends the request side; the answer can still be read.
@@ -351,6 +364,7 @@ func (c *execConn) kill() {
 }
 
 func (c *execConn) Close() error {
+	c.closed.Store(true)
 	c.once.Do(func() {
 		c.kill()
 		if c.release != nil {
