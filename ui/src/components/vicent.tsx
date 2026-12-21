@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -363,36 +364,77 @@ function VicentIntro({ s, onError }: { s: VicentStatus; onError: (m: string) => 
   const size = s.release_size ? formatBytes(s.release_size) : null;
   return (
     <div className="scroll px-3 pb-24 lg:px-6 lg:pb-8">
-      <div className="vicent-intro mx-auto flex max-w-[640px] flex-col gap-5 pt-4 sm:gap-6 lg:pt-12">
-        <header className="flex items-center gap-3">
-          <span className="vicent-mark" aria-hidden>
-            <Icon name="vicent" size={26} />
-          </span>
+      <div className="vicent-intro mx-auto flex max-w-[720px] flex-col gap-4 pt-4 sm:gap-6 lg:pt-10">
+        <header className="flex items-center gap-3.5 sm:gap-4">
+          <VicentLogo className="size-14 shrink-0 sm:size-[72px]" />
           <div className="min-w-0">
-            <h2 className="h1 text-[22px] lg:text-[26px]">Vicent</h2>
+            <h2 className="h1 text-[24px] lg:text-[28px]">Vicent</h2>
             <p className="sub">A creative copilot for screens, photos and video</p>
           </div>
         </header>
         <p className="text-[14.5px] leading-relaxed text-[var(--t1)]">
-          Work on designs, pictures and clips by talking to Vicent, or by pointing at the part you want changed. It runs
-          right here in Brine, next to your sessions.
+          Tell Vicent what you want, or click the part to change. It runs right here in Brine, next to your sessions.
         </p>
 
-        <ul className="grid gap-2 sm:grid-cols-3 sm:gap-2.5" aria-label="Examples">
+        <Showcase />
+
+        {running ? (
+          <Progress job={job} onCancel={() => void vicent.cancel().catch((e: Error) => onError(e.message))} />
+        ) : (
+          <div className="flex flex-col items-start gap-2">
+            {job?.phase === "failed" ? (
+              <p className="text-[13px] text-[var(--t2)]" role="alert">
+                The install did not finish, and nothing was changed. You can try again.
+                {job.error ? <span className="sub mt-1 block font-mono text-[11px]">{job.error}</span> : null}
+              </p>
+            ) : null}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              {s.release === "none" ? (
+                <span className="vicent-soon">Coming soon</span>
+              ) : !s.can_manage ? (
+                <p className="sub">Only this computer or a device with full access can install Vicent.</p>
+              ) : (
+                <button
+                  type="button"
+                  className="btn primary lg"
+                  disabled={busy || s.release !== "available" || !!s.blocked}
+                  onClick={install}
+                >
+                  <Icon name="arrow-up" size={15} className="rotate-180" />
+                  {s.release === "checking"
+                    ? "Looking for Vicent…"
+                    : job?.phase === "failed"
+                      ? "Try again"
+                      : "Install Vicent"}
+                </button>
+              )}
+              {s.release === "available" && s.can_manage ? (
+                <p className="sub text-[12px]">
+                  {size ? `${size} · runs isolated here · remove it anytime` : "Runs isolated here · remove it anytime"}
+                </p>
+              ) : null}
+            </div>
+            {s.blocked && s.blocked !== "view-only" && s.release !== "none" ? (
+              <p className="sub">{vicentMessage(s.blocked).text}</p>
+            ) : null}
+          </div>
+        )}
+
+        <ul className="grid gap-2 sm:grid-cols-3 sm:gap-2.5" aria-label="What it does">
           <Example
             icon="monitor"
-            title="Design a screen"
-            text="Describe a sign-up page, then point at a part of it to change it."
+            title="Design screens"
+            text="Create screens by talking. Click any element to change its text, color or place, and export to PDF or PowerPoint."
           />
           <Example
             icon="eye"
-            title="Rework a photo"
-            text="Bring in a picture and say what should change, in plain words."
+            title="Edit photos"
+            text="Apply presets and adjustments with a live preview, and edit many photos at once."
           />
           <Example
             icon="play"
-            title="Shape a video"
-            text="Put clips together and adjust them as you talk it through."
+            title="Polish a video"
+            text="Cut the pauses, add captions and titles, give it a color look, and make it 9:16 for reels."
           />
         </ul>
 
@@ -417,41 +459,6 @@ function VicentIntro({ s, onError }: { s: VicentStatus; onError: (m: string) => 
           </ul>
         </section>
 
-        {running ? (
-          <Progress job={job} onCancel={() => void vicent.cancel().catch((e: Error) => onError(e.message))} />
-        ) : (
-          <div className="flex flex-col items-start gap-2">
-            {job?.phase === "failed" ? (
-              <p className="text-[13px] text-[var(--t2)]" role="alert">
-                The install did not finish, and nothing was changed. You can try again.
-                {job.error ? <span className="sub mt-1 block font-mono text-[11px]">{job.error}</span> : null}
-              </p>
-            ) : null}
-            {s.release === "none" ? (
-              <span className="vicent-soon">Coming soon</span>
-            ) : !s.can_manage ? (
-              <p className="sub">Only this computer or a device with full access can install Vicent.</p>
-            ) : (
-              <button
-                type="button"
-                className="btn primary lg"
-                disabled={busy || s.release !== "available" || !!s.blocked}
-                onClick={install}
-              >
-                <Icon name="arrow-up" size={15} className="rotate-180" />
-                {s.release === "checking"
-                  ? "Looking for Vicent…"
-                  : job?.phase === "failed"
-                    ? "Try again"
-                    : "Install Vicent"}
-              </button>
-            )}
-            {s.blocked && s.blocked !== "view-only" && s.release !== "none" ? (
-              <p className="sub">{vicentMessage(s.blocked).text}</p>
-            ) : null}
-          </div>
-        )}
-
         {s.can_manage ? (
           <button
             type="button"
@@ -466,6 +473,66 @@ function VicentIntro({ s, onError }: { s: VicentStatus; onError: (m: string) => 
             Hide Vicent from the menu
           </button>
         ) : null}
+      </div>
+    </div>
+  );
+}
+
+/** Vicent's mark in color, on its own tile. */
+export function VicentLogo({ className }: { className?: string }) {
+  const id = useId();
+  return (
+    <svg viewBox="0 0 512 512" className={className} role="img" aria-label="Vicent">
+      <defs>
+        <radialGradient id={id} cx="35%" cy="28%" r="85%">
+          <stop offset="0" stopColor="#3b1530" />
+          <stop offset="1" stopColor="#0e0509" />
+        </radialGradient>
+      </defs>
+      <rect width="512" height="512" rx="112.64" fill={`url(#${id})`} />
+      <g stroke="#1c0a13" strokeWidth="8.8" strokeLinejoin="round">
+        <polygon points="256,120 378.98,191 312.57,229.34 199.43,229.34 133.02,191" fill="#ffd9bd" />
+        <polygon points="133.02,191 199.43,229.34 256,327.32 256,404 133.02,333" fill="#fb923c" />
+        <polygon points="378.98,191 378.98,333 256,404 256,327.32 312.57,229.34" fill="#f472b6" />
+        <polygon points="199.43,229.34 312.57,229.34 256,327.32" fill="#fff7f1" />
+      </g>
+    </svg>
+  );
+}
+
+/**
+ * The idea in one picture: an app's screen with an element picked out and
+ * named, and the request about it next to it. Drawn, not a screenshot; it
+ * plays once, and not at all with reduced motion.
+ */
+function Showcase() {
+  return (
+    <div className="vicent-show" aria-hidden>
+      <div className="vs-app">
+        <div className="vs-bar">
+          <i />
+          <i />
+          <i />
+        </div>
+        <div className="vs-body">
+          <b className="vs-line w-[62%]" />
+          <b className="vs-line dim w-[44%]" />
+          <span className="vs-field" />
+          <span className="vs-field" />
+          <span className="vs-cta">
+            <span className="vs-cta-text">Sign up</span>
+            <em className="vs-tag">Button</em>
+          </span>
+        </div>
+      </div>
+      <div className="vs-ask">
+        <span className="vs-chip">
+          <Icon name="cursor" size={11} /> Button
+        </span>
+        <p className="vs-say">Make it orange, and a bit bigger</p>
+        <span className="vs-send">
+          <Icon name="arrow-up" size={12} />
+        </span>
       </div>
     </div>
   );
