@@ -178,17 +178,9 @@ the changes back through **Review changes from Vicent**, and nothing enters the 
 
 ### A screen always opens (v1.1)
 
-1. **The tunnel.** After a copy opens, Brine's server opens a WebSocket to
-   `GET /api/brine/projects/{id}/tunnel` (Vicent never dials Brine). Frames, as Brine built
-   them: text `{"ports":[…]}` from Brine at the start and on every change; binary
-   `kind(1) stream(4, big-endian, chosen by Vicent) payload`: `1` open (2-byte port, Vicent →
-   Brine), `2` data (≤ 32 KiB), `3` close (either side). Brine dials only listed ports, only
-   in that session's container (`brine-launch dial`); the dev server's own port, 7633 and 7634
-   are never listed. At most 64 streams, 5 idle minutes each; a stream that does not drain is
-   closed. The tunnel checks the list, the session and the link every 5 s, ends when the
-   session stops, the link moves on, or Vicent closes it normally (the project closed), and
-   never wakes Vicent. A session that is off is resumed when the person asks; when its server
-   is not running, the copy's bar offers **Start the session's server** (its agent is asked).
+1. **The tunnel.** After a copy opens, Brine's server reaches the session's ports for it (see
+   "Tunnel frames"). A session that is off is resumed when the person asks; when its server is
+   not running, the copy's bar offers **Start the session's server** (its agent is asked).
 2. **The app's settings.** When the app's folder has `.env`, `.env.development`, `.env.local`
    or `.env.development.local`, Open asks once per session and app, with file and variable
    names only. On yes, the values are read in the session's container each time the tunnel
@@ -196,9 +188,48 @@ the changes back through **Review changes from Vicent**, and nothing enters the 
    answer, never the values, and never puts them in a log, event, audit entry or error. The
    bar's **Stop using the app's settings** sends `{vars:{}}`. A no still opens the screen.
 3. Vicent repairs its copy in a preview-only layer (Vicent's side).
-4. **Stills.** When the session's server answers, Brine takes a picture of each screen (at most 5) with the image's headless Chrome in the session's container and sends part `stills`: a
-   zip of `<n>.png` and `paths.json` (`{"0.png":"/login"}`), 20 MB at most. A failure only
-   leaves them out.
+4. **Stills.** When the session's server answers, Brine sends pictures of the screens (see
+   "Stills"). A failure only leaves them out.
+
+#### Tunnel frames
+
+- Brine's server opens a WebSocket to `GET /api/brine/projects/{id}/tunnel` on 7633, with
+  `X-Vicent-Embed` and Host `127.0.0.1:7633`. Vicent never dials Brine. 404 or 410 to the
+  upgrade: Brine does not try again.
+- Text, Brine → Vicent: `{"ports":[5432,8000]}`, sorted, no repeats, at the start and when it
+  changes (checked every 5 s). Vicent listens on these ports on its loopback, and stops
+  listening on ports that leave the list. Brine ignores text from Vicent.
+- Binary, both ways: `kind` (1 byte), `stream` (4 bytes, big-endian, unsigned), `payload`.
+  Vicent chooses stream ids, one per connection, not reused while that stream is open.
+  - `1` open, Vicent → Brine, payload the port (2 bytes, big-endian). No acknowledgement:
+    Vicent may send data at once; Brine queues it while it dials.
+  - `2` data, both ways, payload 1 to 32768 bytes. A bigger message breaks the tunnel.
+  - `3` close, either side, empty payload: the stream is over; the other side closes its
+    connection. A close for an unknown stream is ignored.
+- Refusals are a close for that stream, at once: a port not in Brine's current list, an id
+  already open, a 65th open stream, an open payload that is not 2 bytes, a dial that fails
+  (10 s). Data for an unknown stream is ignored.
+- Limits: 64 open streams per tunnel; a stream with no data either way for 5 minutes is
+  closed by Brine; a stream whose queue (64 messages) is full is closed by Brine, so one
+  stream cannot hold up the others; a write that blocks for 30 s breaks the tunnel.
+- Brine dials only listed ports, only in that project's session's container
+  (`brine-launch dial`): never another session, this computer or another address. The dev
+  server's own port, 7633 and 7634 are never listed. Brine never wakes Vicent for a tunnel.
+- The end: Brine closes with status 1000 when the session stops or the link moves on. Vicent
+  closes with status 1000 when the project closes; Brine then does not come back. Any other
+  cut: Brine connects again after 1 s, 2 s… up to 15 s, sends the ports, then the settings
+  (`POST …/env`) if the person said yes.
+
+#### Stills
+
+- Part `stills` of `POST /api/brine/projects`, after `meta` and `bundle`, with content type
+  `application/zip`, present only when at least one picture was taken. Entries are stored
+  (not compressed).
+- `<n>.png`: `n` is the index of the path in `meta.paths` (`0.png` is the first, the current
+  screen). At most 5 (indexes 0 to 4); a picture that failed is missing, so numbers can skip.
+  Each is a PNG of the page at 1280×800, at most 8 MiB; all together at most 20 MiB.
+- `paths.json`: an object from each entry's name to its path, e.g.
+  `{"0.png":"/login","2.png":"/settings"}`. Only the entries in the zip are in it.
 
 ### By conversation
 
