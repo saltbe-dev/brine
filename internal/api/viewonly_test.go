@@ -307,3 +307,21 @@ func TestOpenTerminalCutOffOnDemotion(t *testing.T) {
 		t.Fatalf("revoked device typed: %q", ft.String())
 	}
 }
+
+// The bridge to Vicent shows a session's code and changes it: a view-only
+// device can neither open, read nor accept anything there.
+func TestViewOnlyBridge(t *testing.T) {
+	e := newPairEnv(t)
+	const lan = "192.168.1.20:7433"
+	dev := e.pairAs("view", "TV")
+	for _, c := range [][2]string{
+		{"GET", "/api/v1/vicent/bridge"}, {"GET", "/api/v1/vicent/bridge/p1"},
+		{"POST", "/api/v1/vicent/bridge/open"}, {"POST", "/api/v1/vicent/bridge/p1/review"},
+		{"POST", "/api/v1/vicent/bridge/p1/accept"}, {"POST", "/api/v1/vicent/bridge/p1/undo"},
+		{"POST", "/api/v1/vicent/bridge/p1/settings"},
+	} {
+		if w := e.do(c[0], lan, c[1], dev, `{}`); w.Code != 403 {
+			t.Errorf("%s %s: %d", c[0], c[1], w.Code)
+		}
+	}
+}
