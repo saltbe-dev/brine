@@ -1370,5 +1370,8 @@
   "Given to this project": "Dados a este projeto",
   "Search projects and repositories": "Buscar projetos e repositórios",
   "Nothing found.": "Nada encontrado.",
-  "Given": "Dado"
+  "Given": "Dado",
+  "The account Vicent uses": "A conta que o Vicent usa",
+  "{0} reached its usage limit, so Vicent stopped. When it works again is not known.": "{0} atingiu o limite de uso, então o Vicent parou. Não se sabe quando volta a funcionar.",
+  "{0} reached its usage limit, so Vicent stopped. It works again {1}.": "{0} atingiu o limite de uso, então o Vicent parou. Volta a funcionar {1}."
 }

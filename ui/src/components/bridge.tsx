@@ -21,6 +21,7 @@ import {
   type BridgeResult,
   type BridgeReview,
   type SettingsFile,
+  limitText,
 } from "../lib/bridge";
 import { useFeedEvent } from "../lib/feed";
 import { navigate, usePath } from "../lib/router";
@@ -626,12 +627,17 @@ export function ProjectBar({ onError }: { onError: (m: string) => void }) {
     setAsked(false);
     if (!project) return;
     let live = true;
-    api
-      .bridgeInfo(project)
-      .then((i) => live && setInfo(i))
-      .catch(() => {});
+    const read = () =>
+      api
+        .bridgeInfo(project)
+        .then((i) => live && setInfo(i))
+        .catch(() => {});
+    void read();
+    // Vicent's run may reach a usage limit, or come back from one.
+    const every = setInterval(() => void read(), 30_000);
     return () => {
       live = false;
+      clearInterval(every);
     };
   }, [project]);
   if (!project || !info) return null;
@@ -647,6 +653,7 @@ export function ProjectBar({ onError }: { onError: (m: string) => void }) {
       .catch((e: Error) => onError(e.message));
   const serverOff = (info.server === false || noServer.has(project)) && !info.tunnel.up;
   const from = info.session_name ?? "a session";
+  const limit = limitText(info.run);
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 text-[12px] text-[var(--t2)] lg:px-0">
       <span className="flex items-center gap-1.5">
@@ -654,6 +661,12 @@ export function ProjectBar({ onError }: { onError: (m: string) => void }) {
         <span>{`From ${from}`}</span>
       </span>
       {info.tunnel.up ? <span>Connected to the session's server</span> : null}
+      {limit ? (
+        <span className="flex items-center gap-1.5 text-[var(--danger)]" role="status">
+          <Icon name="warn" size={13} />
+          {limit}
+        </span>
+      ) : null}
       {info.settings === "yes" ? (
         <span className="flex items-center gap-2">
           Uses the app's settings

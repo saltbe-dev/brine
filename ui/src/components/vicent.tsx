@@ -25,7 +25,7 @@ import {
   vicentMessage,
   type VicentStatus,
 } from "../lib/vicent";
-import { bridge, readPickRepoMessage, readSendMessage, returnedMessage } from "../lib/bridge";
+import { bridge, readConnectMessage, readPickRepoMessage, readSendMessage, returnedMessage } from "../lib/bridge";
 import { ProjectBar } from "./bridge";
 import { Icon } from "./icons";
 import { ReferencePicker } from "./references";
@@ -175,6 +175,13 @@ export function VicentHost({ route }: { route: Route }) {
   // Vicent says where it is; Brine's own pages in the frame say a link expired.
   useEffect(() => {
     const on = (e: MessageEvent) => {
+      // Connect an account: Settings at that CLI; the frame stays, so coming
+      // back finds Vicent where it was.
+      const cli = readConnectMessage(e, origin, frame.current?.contentWindow ?? null);
+      if (cli) {
+        navigate(`/settings/accounts#${cli}`);
+        return;
+      }
       const repo = readPickRepoMessage(e, origin, frame.current?.contentWindow ?? null);
       if (repo) {
         setPick(repo);

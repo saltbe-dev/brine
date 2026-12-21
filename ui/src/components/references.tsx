@@ -73,7 +73,7 @@ export function ReferencePicker({ project, onClose }: { project: string; onClose
 
   return (
     <Sheet title="Give Vicent a repository" onClose={onClose}>
-      <p className="mb-3 text-[13px] text-[var(--ink-2)]">
+      <p className="mb-3 text-[13px] text-[var(--t2)]">
         Vicent reads it while it designs this project: the latest commit's files, without .env files or keys.
       </p>
       {refs.length > 0 ? (
@@ -83,7 +83,7 @@ export function ReferencePicker({ project, onClose }: { project: string; onClose
             <div key={r.id} className="flex items-center gap-2 text-[13px]">
               <Icon name="folder" size={14} />
               <span className="min-w-0 flex-1 truncate">{r.name}</span>
-              <span className="mono text-[11.5px] text-[var(--ink-3)]">{r.commit.slice(0, 7)}</span>
+              <span className="mono text-[11.5px] text-[var(--t3)]">{r.commit.slice(0, 7)}</span>
               <button
                 type="button"
                 className="btn sm ghost"
@@ -113,17 +113,17 @@ export function ReferencePicker({ project, onClose }: { project: string; onClose
       />
       {error ? <p className="chat-error mb-2 text-[13px]">{error}</p> : null}
       <div className="max-h-[50vh] space-y-1 overflow-y-auto">
-        {choices.length === 0 ? <p className="text-[13px] text-[var(--ink-3)]">Nothing found.</p> : null}
+        {choices.length === 0 ? <p className="text-[13px] text-[var(--t3)]">Nothing found.</p> : null}
         {choices.map((c) => (
           <button
             key={c.key}
             type="button"
-            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] hover:bg-[var(--bg-2)] disabled:opacity-60"
+            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] hover:bg-[var(--sink)] disabled:opacity-60"
             disabled={busy !== null || has(c.source)}
             onClick={() => void act(c.key, () => api.addReference(project, c.source))}
           >
             <span className="min-w-0 flex-1 truncate">{c.label}</span>
-            <span className="text-[11.5px] text-[var(--ink-3)]">
+            <span className="text-[11.5px] text-[var(--t3)]">
               {busy === c.key ? "Sending…" : has(c.source) ? "Given" : c.hint}
             </span>
           </button>

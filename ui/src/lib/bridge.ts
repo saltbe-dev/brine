@@ -66,6 +66,28 @@ export interface BridgeInfo {
   /** The session's own web server, the one the copy came from, still listens. */
   server?: boolean;
   review: BridgeReview | null;
+  /** Vicent's work on the project, when Vicent runs. */
+  run?: { id: string; state: string; cli?: string; resets_at?: number } | null;
+}
+
+const CLI_NAMES: Record<string, string> = {
+  claude: "Claude Code",
+  codex: "Codex",
+  gemini: "Gemini CLI",
+  antigravity: "Antigravity",
+};
+
+/** A run stopped at its CLI's usage limit, in plain words; "" otherwise. */
+export function limitText(run: BridgeInfo["run"], locale?: string): string {
+  if (!run || run.state !== "limit") return "";
+  const who = run.cli && CLI_NAMES[run.cli] ? CLI_NAMES[run.cli]! : "The account Vicent uses";
+  if (!run.resets_at) return `${who} reached its usage limit, so Vicent stopped. When it works again is not known.`;
+  const at = new Date(run.resets_at).toLocaleString(locale, {
+    weekday: "short",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  return `${who} reached its usage limit, so Vicent stopped. It works again ${at}.`;
 }
 
 /** What the feed says of a review. */
@@ -169,6 +191,26 @@ export function readPickRepoMessage(
     return null;
   const p = d.vicentPickRepo.project;
   return typeof p === "string" && PROJECT.test(p) ? p : null;
+}
+
+/** The CLIs Vicent may ask Brine to connect. */
+export const VICENT_CLIS = ["claude", "codex", "gemini", "antigravity"] as const;
+
+/**
+ * Vicent's page asks Brine to connect a CLI's account: {vicentConnect: {cli}},
+ * from the frame only. Brine opens Settings → Accounts at that CLI.
+ */
+export function readConnectMessage(
+  e: { origin: string; source: unknown; data: unknown },
+  frameOrigin: string | null,
+  frameWindow: unknown,
+): string | null {
+  if (!frameOrigin || e.origin !== frameOrigin || !frameWindow || e.source !== frameWindow) return null;
+  const d = e.data as { vicentConnect?: { cli?: unknown } } | null;
+  if (typeof d !== "object" || d === null || typeof d.vicentConnect !== "object" || d.vicentConnect === null)
+    return null;
+  const c = d.vicentConnect.cli;
+  return typeof c === "string" && (VICENT_CLIS as readonly string[]).includes(c) ? c : null;
 }
 
 /** Tells Vicent its changes were accepted. */

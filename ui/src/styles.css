@@ -2584,3 +2584,8 @@ body {
     animation: none !important;
   }
 }
+
+/* An account Brine was sent to (Settings → Accounts#id). */
+.account-here {
+  box-shadow: inset 3px 0 0 var(--primary);
+}

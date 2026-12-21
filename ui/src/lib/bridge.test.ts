@@ -5,6 +5,8 @@ vi.stubGlobal("window", { addEventListener: () => {} });
 const {
   applyNote,
   bridgeProblem,
+  limitText,
+  readConnectMessage,
   projectOfPath,
   readPickRepoMessage,
   readSendMessage,
@@ -96,5 +98,32 @@ describe("readPickRepoMessage", () => {
       expect(
         readPickRepoMessage({ ...ok, data: { vicentPickRepo: { project } } }, "https://v.example:7436", win),
       ).toBeNull();
+  });
+});
+
+describe("readConnectMessage", () => {
+  const win = {};
+  const ev = (cli: unknown, origin = "https://v.example") => ({
+    origin,
+    source: win,
+    data: { vicentConnect: { cli } },
+  });
+  it("takes a known CLI from the frame only", () => {
+    expect(readConnectMessage(ev("codex"), "https://v.example", win)).toBe("codex");
+    expect(readConnectMessage(ev("codex", "https://evil"), "https://v.example", win)).toBeNull();
+    for (const cli of ["github", "../x", 3, ""])
+      expect(readConnectMessage(ev(cli), "https://v.example", win)).toBeNull();
+  });
+});
+
+describe("limitText", () => {
+  it("says who and when, or nothing", () => {
+    expect(limitText({ id: "r", state: "done" })).toBe("");
+    expect(limitText({ id: "r", state: "limit", cli: "codex" })).toBe(
+      "Codex reached its usage limit, so Vicent stopped. When it works again is not known.",
+    );
+    expect(limitText({ id: "r", state: "limit", cli: "claude", resets_at: 1797880850000 }, "en-US")).toMatch(
+      /^Claude Code reached its usage limit, so Vicent stopped\. It works again .*\d:\d\d/,
+    );
   });
 });

@@ -2,6 +2,7 @@ import { locale } from "../lib/i18n";
 import { modelLabel } from "../lib/models";
 import { Cube } from "../brand";
 import { lazy, Suspense, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { cn } from "../brand";
 import { useAccounts } from "../lib/accounts";
 import { api, type Account, type AccountID, type AccountMethod, type GitHubAccount, type GitHubRepo } from "../lib/api";
 import { githubAccounts, githubLabel, githubTwice, nextGitHubID } from "../lib/github";
@@ -55,6 +56,11 @@ export function AccountsPanel({ onError, compact }: { onError: (m: string) => vo
   const [slot, setSlot] = useState("github");
   const [repos, setRepos] = useState(false);
   const [startOn, setStartOn] = useState<GitHubRepo | null>(null);
+  // Sent here for one account (Vicent's "connect"): /settings/accounts#codex.
+  const here = location.hash.slice(1);
+  useEffect(() => {
+    if (list && here) document.getElementById(`account-${here}`)?.scrollIntoView({ block: "center" });
+  }, [list, here]);
   if (!list) return <div className="card h-40 animate-pulse" aria-busy="true" />;
   const gh = githubAccounts(list);
   const current = (a: Account | null) => {
@@ -73,7 +79,7 @@ export function AccountsPanel({ onError, compact }: { onError: (m: string) => vo
     <>
       <section className="card divide">
         {list.map((a) => (
-          <div key={a.id}>
+          <div key={a.id} id={`account-${a.id}`} className={cn(here === a.id && "account-here")}>
             <div className="srow">
               <AccountMark id={a.id} size={compact ? 26 : 30} />
               <div className="min-w-0 flex-1">
