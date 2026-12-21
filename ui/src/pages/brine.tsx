@@ -622,6 +622,13 @@ function BrineReply({
             <i />
           </span>
         ) : null}
+        {live && m.retry && m.cli ? (
+          <p className="label" role="status">
+            {m.retry.max
+              ? `${CLI_NAME[m.cli]} is at its rate limit and is trying again (${m.retry.attempt} of ${m.retry.max})`
+              : `${CLI_NAME[m.cli]} is at its rate limit and is trying again`}
+          </p>
+        ) : null}
         {m.limited && m.cli ? (
           <UsageLimit cli={m.cli} resetsAt={m.resets_at} clis={clis} onContinue={onContinue} onRetry={onRetry} />
         ) : m.error ? (

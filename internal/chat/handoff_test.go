@@ -30,6 +30,11 @@ func TestUsageLimits(t *testing.T) {
 			`{"type":"assistant","is_api_error_message":true,"error":"rate_limit","message":{"content":[{"type":"text","text":"You've hit your 5-hour limit · resets 7:20pm (UTC)"}]}}`,
 			`{"type":"result","subtype":"success","is_error":true,"api_error":"usage_limit_reached","result":"You've hit your 5-hour limit · resets 7:20pm (UTC)"}`,
 		}, 1797880850000},
+		{"claude", []string{ // with an API key, after minutes of its own retries
+			`{"type":"system","subtype":"api_retry","attempt":10,"max_retries":10,"retry_delay_ms":32000,"error_status":429,"error":"rate_limit"}`,
+			`{"type":"assistant","is_api_error_message":true,"message":{"content":[{"type":"text","text":"API Error: Request rejected (429) · This request would exceed your account's rate limit. Please try again later."}]}}`,
+			`{"type":"result","subtype":"success","is_error":true,"result":"API Error: Request rejected (429) · This request would exceed your account's rate limit. Please try again later."}`,
+		}, 0},
 		{"codex", []string{
 			`{"type":"turn.failed","error":{"message":"You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at ` + reset.Format("3:04 PM") + `."}}`,
 		}, reset.UnixMilli()},
@@ -238,5 +243,23 @@ func TestHistoryIsBounded(t *testing.T) {
 	}
 	if history(nil) != "" || history([]store.ChatMessage{{Role: "assistant"}}) != "" {
 		t.Fatal("told an empty conversation")
+	}
+}
+
+// While Claude Code retries at a rate limit, the reply says so; the retry
+// goes once something gets through.
+func TestRetryingAtALimit(t *testing.T) {
+	p, b := parserFor("claude"), &builder{}
+	p.feed([]byte(`{"type":"system","subtype":"api_retry","attempt":1,"max_retries":10,"retry_delay_ms":500,"error_status":500,"error":"server_error"}`), b)
+	if b.retry != nil {
+		t.Fatalf("a server error taken for a limit: %+v", b.retry)
+	}
+	p.feed([]byte(`{"type":"system","subtype":"api_retry","attempt":3,"max_retries":10,"retry_delay_ms":4000,"error_status":429,"error":"rate_limit"}`), b)
+	if b.retry == nil || b.retry.Attempt != 3 || b.retry.Max != 10 {
+		t.Fatalf("retry %+v", b.retry)
+	}
+	p.feed([]byte(`{"type":"assistant","message":{"content":[{"type":"text","text":"Done."}]}}`), b)
+	if b.retry != nil || b.limited {
+		t.Fatalf("after it got through: %+v %v", b.retry, b.limited)
 	}
 }

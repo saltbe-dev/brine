@@ -1359,5 +1359,7 @@
   "Continue with": "Continuar com",
   "Continued with": "Continuou com",
   "via {0} (at its limit)": "via {0} (no limite)",
-  "via {0}": "via {0}"
+  "via {0}": "via {0}",
+  "{0} is at its rate limit and is trying again ({1} of {2})": "{0} está no limite de requisições e está tentando de novo ({1} de {2})",
+  "{0} is at its rate limit and is trying again": "{0} está no limite de requisições e está tentando de novo"
 }

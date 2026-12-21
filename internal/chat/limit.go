@@ -17,7 +17,9 @@ var limitText = regexp.MustCompile(`(?i)` + strings.Join([]string{
 	`quota exceeded`, // Codex with an API key
 	`RESOURCE_EXHAUSTED`,
 	`insufficient_quota`,
-	`credit balance is too low`, // Claude Code with an API key
+	`credit balance is too low`,                             // Claude Code with an API key
+	`exceed your (?:account's |organization's )?rate limit`, // the same, after its retries
+	`Request rejected \(429\)`,
 }, "|"))
 
 // Codex: "try again at 7:20 PM", or "at Dec 25th, 2026 7:20 PM" on another day.

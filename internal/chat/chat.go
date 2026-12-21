@@ -285,6 +285,7 @@ func (s *Service) start(ctx context.Context, t store.ChatThread, isNew bool, par
 func (s *Service) update(tu *turn, b *builder) {
 	s.mu.Lock()
 	tu.msg.Parts = append([]store.ChatPart{}, b.parts...)
+	tu.msg.Retry = b.retry
 	m := copyMsg(tu.msg)
 	for ch := range tu.subs {
 		select {
@@ -326,6 +327,7 @@ func (s *Service) turn(ctx context.Context, t store.ChatThread, tu *turn, text s
 
 	s.mu.Lock()
 	tu.msg.Parts = append([]store.ChatPart{}, b.parts...)
+	tu.msg.Retry = nil
 	tu.msg.Error = b.err
 	if b.limited && t.CLI != session.CLILocal {
 		tu.msg.Limited, tu.msg.ResetsAt = true, b.resetsAt

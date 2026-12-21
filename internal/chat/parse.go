@@ -18,6 +18,7 @@ type builder struct {
 	// (unix ms, 0 when unknown).
 	limited  bool
 	resetsAt int64
+	retry    *store.ChatRetry // the CLI is trying again at a rate limit
 }
 
 const (
@@ -227,14 +228,24 @@ func (p *claudeParser) feed(line []byte, b *builder) {
 			Status   string `json:"status"`
 			ResetsAt int64  `json:"resetsAt"` // unix seconds
 		} `json:"rate_limit_info"`
+		// system api_retry
+		Attempt     int `json:"attempt"`
+		MaxRetries  int `json:"max_retries"`
+		ErrorStatus int `json:"error_status"`
 	}
 	if json.Unmarshal(line, &ev) != nil {
 		return
+	}
+	if ev.Type != "system" && ev.Type != "rate_limit_event" {
+		b.retry = nil // it got through
 	}
 	switch ev.Type {
 	case "system":
 		if ev.Subtype == "init" && ev.SessionID != "" {
 			b.session = ev.SessionID
+		}
+		if ev.Subtype == "api_retry" && (ev.ErrorStatus == 429 || strings.Contains(ev.Error, "rate_limit")) {
+			b.retry = &store.ChatRetry{Attempt: ev.Attempt, Max: ev.MaxRetries}
 		}
 	case "stream_event":
 		if ev.Event.Type == "content_block_delta" && ev.Event.Delta.Type == "text_delta" {
@@ -275,7 +286,7 @@ func (p *claudeParser) feed(line []byte, b *builder) {
 				msg = "the CLI stopped: " + ev.Subtype
 			}
 			b.fail(msg)
-			b.limited = b.limited || ev.APIError == "usage_limit_reached"
+			b.limited = b.limited || ev.APIError == "usage_limit_reached" || ev.APIError == "rate_limit"
 		} else if !b.hasText() {
 			b.block(ev.Result)
 		}

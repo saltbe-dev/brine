@@ -30,6 +30,8 @@ export interface ChatMessage {
   /** It stopped at the CLI's usage limit, until resets_at (unix ms) if known. */
   limited?: boolean;
   resets_at?: number;
+  /** Only while it runs: the CLI is trying again at a rate limit. */
+  retry?: { attempt: number; max?: number };
   created_at: number;
 }
 

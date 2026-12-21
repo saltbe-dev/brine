@@ -56,9 +56,19 @@ type ChatMessage struct {
 	CLI string `json:"cli,omitempty"`
 	// Limited: the reply stopped because the CLI's account reached its usage
 	// limit, which ends at ResetsAt (unix ms; 0 when the CLI did not say).
-	Limited   bool  `json:"limited,omitempty"`
-	ResetsAt  int64 `json:"resets_at,omitempty"`
-	CreatedAt int64 `json:"created_at"`
+	Limited  bool  `json:"limited,omitempty"`
+	ResetsAt int64 `json:"resets_at,omitempty"`
+	// Retry, only while the reply runs: the CLI is trying again because
+	// its account is at a rate limit (Claude Code with an API key retries
+	// for minutes before it says so).
+	Retry     *ChatRetry `json:"retry,omitempty"`
+	CreatedAt int64      `json:"created_at"`
+}
+
+// ChatRetry is the CLI's attempt at trying again, of Max (0: unknown).
+type ChatRetry struct {
+	Attempt int `json:"attempt"`
+	Max     int `json:"max,omitempty"`
 }
 
 // AddChatThread creates a conversation.
