@@ -1,0 +1,409 @@
+// Package fakebridge is a fake of Vicent's side of the bridge contract
+// (/api/brine, docs/vicent-tab.md), for tests only. Each project is a git
+// repository in Dir, edited by the test (Edit) or by an ask.
+package fakebridge
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+)
+
+// Meta is the "meta" part of POST /api/brine/projects.
+type Meta struct {
+	Link    string   `json:"link"`
+	Name    string   `json:"name"`
+	Session string   `json:"session"`
+	Base    string   `json:"base"`
+	Dir     string   `json:"dir"`
+	Paths   []string `json:"paths"`
+	Missing []string `json:"missing"`
+	Replace bool     `json:"replace"`
+}
+
+// Frame is a screen in a project.
+type Frame struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Path string `json:"path"`
+}
+
+// Project is one copy of a session's site.
+type Project struct {
+	ID     string
+	Meta   Meta
+	Base   string
+	Head   string
+	Frames []Frame
+	Busy   bool
+	Run    *Run
+	Opens  int // POSTs for it
+	repo   string
+}
+
+// Run is an ask.
+type Run struct {
+	ID    string `json:"id"`
+	State string `json:"state"`
+	Reply string `json:"reply,omitempty"`
+}
+
+// Server answers /api/brine.
+type Server struct {
+	Secret string
+	Dir    string
+	// Old answers 404 everywhere: a Vicent from before the bridge.
+	Old bool
+	// OnAsk edits the project for an ask (nil: a change to the first
+	// screen's file, styles.css). Busy holds the run open.
+	OnAsk func(p *Project, text, frame string) (files map[string]string)
+	Busy  bool
+
+	mu       sync.Mutex
+	projects map[string]*Project
+	n        int
+	// Calls lists "METHOD path" of every call, for tests.
+	Calls []string
+}
+
+func (s *Server) git(dir string, args ...string) (string, error) {
+	c := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=Vicent", "-c", "user.email=v@v", "-c", "commit.gpgsign=false"}, args...)...)
+	c.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+	out, err := c.CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("git %v: %v %s", args, err, out)
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// Project returns a copy of one project.
+func (s *Server) Project(id string) (Project, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, ok := s.projects[id]
+	if !ok {
+		return Project{}, false
+	}
+	return *p, true
+}
+
+// Only returns the one project there is.
+func (s *Server) Only() (Project, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, p := range s.projects {
+		return *p, len(s.projects) == 1
+	}
+	return Project{}, false
+}
+
+// Edit commits files in a project (as a design change would) and returns
+// the new head.
+func (s *Server) Edit(id string, files map[string]string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, ok := s.projects[id]
+	if !ok {
+		return "", fmt.Errorf("no project %s", id)
+	}
+	return s.edit(p, files)
+}
+
+func (s *Server) edit(p *Project, files map[string]string) (string, error) {
+	for k, v := range files {
+		f := filepath.Join(p.repo, k)
+		if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
+			return "", err
+		}
+		if err := os.WriteFile(f, []byte(v), 0o644); err != nil {
+			return "", err
+		}
+	}
+	if _, err := s.git(p.repo, "add", "-A"); err != nil {
+		return "", err
+	}
+	if _, err := s.git(p.repo, "commit", "-q", "-m", "Design change"); err != nil {
+		return "", err
+	}
+	h, err := s.git(p.repo, "rev-parse", "HEAD")
+	if err == nil {
+		p.Head = h
+	}
+	return h, err
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	s.Calls = append(s.Calls, r.Method+" "+r.URL.Path)
+	s.mu.Unlock()
+	if s.Old || !strings.HasPrefix(r.URL.Path, "/api/brine") {
+		http.NotFound(w, r)
+		return
+	}
+	if s.Secret == "" || r.Header.Get("X-Vicent-Embed") != s.Secret {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/brine", func(w http.ResponseWriter, r *http.Request) { reply(w, 200, map[string]int{"api": 1}) })
+	mux.HandleFunc("POST /api/brine/projects", s.create)
+	mux.HandleFunc("GET /api/brine/projects/{id}", s.with(s.get))
+	mux.HandleFunc("GET /api/brine/projects/{id}/bundle", s.with(s.bundle))
+	mux.HandleFunc("POST /api/brine/projects/{id}/returned", s.with(s.returned))
+	mux.HandleFunc("POST /api/brine/projects/{id}/frames", s.with(s.frames))
+	mux.HandleFunc("POST /api/brine/projects/{id}/ask", s.with(s.ask))
+	mux.HandleFunc("POST /api/brine/projects/{id}/cancel", s.with(func(w http.ResponseWriter, r *http.Request, p *Project) {
+		p.Busy = false
+		if p.Run != nil && p.Run.State == "running" {
+			p.Run.State = "cancelled"
+		}
+		reply(w, 200, map[string]bool{"ok": true})
+	}))
+	mux.HandleFunc("GET /api/brine/projects/{id}/frames/{fid}/shot", s.with(func(w http.ResponseWriter, r *http.Request, p *Project) {
+		for _, f := range p.Frames {
+			if f.ID == r.PathValue("fid") {
+				w.Header().Set("Content-Type", "image/png")
+				_, _ = w.Write(PNG)
+				return
+			}
+		}
+		http.NotFound(w, r)
+	}))
+	mux.ServeHTTP(w, r)
+}
+
+// PNG is the shot of every frame: one pixel.
+var PNG = []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0, 0, 0, 13, 'I', 'H', 'D', 'R', 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 0x1f, 0x15, 0xc4, 0x89,
+	0, 0, 0, 13, 'I', 'D', 'A', 'T', 0x78, 0x9c, 0x63, 0x60, 0, 2, 0, 0, 5, 0, 1, 0xe9, 0xfa, 0xdc, 0xd8, 0, 0, 0, 0, 'I', 'E', 'N', 'D', 0xae, 0x42, 0x60, 0x82}
+
+func reply(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func (s *Server) with(h func(http.ResponseWriter, *http.Request, *Project)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		p, ok := s.projects[r.PathValue("id")]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		h(w, r, p)
+	}
+}
+
+func (s *Server) changed(p *Project) []string {
+	if p.Head == p.Base {
+		return []string{}
+	}
+	out, _ := s.git(p.repo, "diff", "--name-only", p.Base, p.Head)
+	return strings.Fields(out)
+}
+
+func (s *Server) create(w http.ResponseWriter, r *http.Request) {
+	mr, err := r.MultipartReader()
+	if err != nil {
+		http.Error(w, err.Error(), 400)
+		return
+	}
+	var meta Meta
+	var bundle []byte
+	for i := 0; ; i++ {
+		part, err := mr.NextPart()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		b, _ := io.ReadAll(part)
+		switch {
+		case i == 0 && part.FormName() == "meta":
+			if err := json.Unmarshal(b, &meta); err != nil {
+				http.Error(w, err.Error(), 400)
+				return
+			}
+		case i == 1 && part.FormName() == "bundle":
+			bundle = b
+		default:
+			http.Error(w, "parts: meta, then bundle", 400)
+			return
+		}
+	}
+	if meta.Link == "" || meta.Base == "" || len(bundle) == 0 || len(meta.Paths) == 0 {
+		http.Error(w, "missing meta or bundle", 400)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.projects == nil {
+		s.projects = map[string]*Project{}
+	}
+	var p *Project
+	for _, q := range s.projects {
+		if q.Meta.Link == meta.Link {
+			p = q
+		}
+	}
+	code := 200
+	if p == nil {
+		s.n++
+		p = &Project{ID: "p" + strconv.Itoa(s.n)}
+		s.projects[p.ID] = p
+		code = 201
+	} else if files := s.changed(p); len(files) > 0 && !meta.Replace {
+		reply(w, 409, map[string]any{"code": "unsent", "id": p.ID, "path": "/p/" + p.ID, "files": files})
+		return
+	}
+	p.Opens++
+	p.repo = filepath.Join(s.Dir, p.ID)
+	_ = os.RemoveAll(p.repo)
+	if err := os.MkdirAll(p.repo, 0o755); err != nil {
+		http.Error(w, err.Error(), 500)
+		return
+	}
+	f := filepath.Join(s.Dir, p.ID+".bundle")
+	_ = os.WriteFile(f, bundle, 0o600)
+	defer os.Remove(f)
+	for _, args := range [][]string{{"init", "-q", "-b", "work"}, {"fetch", "-q", f, "+refs/*:refs/remotes/brine/*"}, {"checkout", "-q", "-B", "work", meta.Base}} {
+		if _, err := s.git(p.repo, args...); err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+	}
+	p.Meta, p.Base, p.Head, p.Frames = meta, meta.Base, meta.Base, nil
+	for _, path := range meta.Paths {
+		addFrame(p, "", path)
+	}
+	reply(w, code, map[string]string{"id": p.ID, "path": "/p/" + p.ID})
+}
+
+func addFrame(p *Project, name, path string) Frame {
+	for _, f := range p.Frames {
+		if f.Path == path {
+			return f
+		}
+	}
+	if name == "" {
+		name = strings.Trim(path, "/")
+		if name == "" {
+			name = "Home"
+		}
+	}
+	f := Frame{ID: "f" + strconv.Itoa(len(p.Frames)+1), Name: name, Path: path}
+	p.Frames = append(p.Frames, f)
+	return f
+}
+
+func (s *Server) get(w http.ResponseWriter, r *http.Request, p *Project) {
+	files := s.changed(p)
+	reply(w, 200, map[string]any{
+		"id": p.ID, "link": p.Meta.Link, "session": p.Meta.Session, "base": p.Base, "head": p.Head, "busy": p.Busy,
+		"dev":    map[string]string{"state": "ready"},
+		"unsent": map[string]int{"files": len(files), "additions": 0, "deletions": 0},
+		"frames": p.Frames, "run": p.Run,
+	})
+}
+
+func (s *Server) bundle(w http.ResponseWriter, r *http.Request, p *Project) {
+	if p.Head == p.Base {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	f := filepath.Join(s.Dir, p.ID+".out.bundle")
+	defer os.Remove(f)
+	if _, err := s.git(p.repo, "bundle", "create", "-q", f, "work", "^"+p.Base); err != nil {
+		http.Error(w, err.Error(), 500)
+		return
+	}
+	b, _ := os.ReadFile(f)
+	w.Header().Set("Content-Type", "application/x-git-bundle")
+	w.Header().Set("X-Vicent-Head", p.Head)
+	_, _ = w.Write(b)
+}
+
+func (s *Server) returned(w http.ResponseWriter, r *http.Request, p *Project) {
+	var req struct {
+		Head string `json:"head"`
+	}
+	if json.NewDecoder(r.Body).Decode(&req) != nil || req.Head == "" {
+		http.Error(w, "head", 400)
+		return
+	}
+	if _, err := s.git(p.repo, "merge-base", "--is-ancestor", req.Head, p.Head); err != nil {
+		http.Error(w, "unknown head", 409)
+		return
+	}
+	p.Base = req.Head
+	reply(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) frames(w http.ResponseWriter, r *http.Request, p *Project) {
+	var req struct {
+		Name string `json:"name"`
+		Path string `json:"path"`
+	}
+	if json.NewDecoder(r.Body).Decode(&req) != nil || !strings.HasPrefix(req.Path, "/") {
+		http.Error(w, "path", 400)
+		return
+	}
+	reply(w, 200, addFrame(p, req.Name, req.Path))
+}
+
+func (s *Server) ask(w http.ResponseWriter, r *http.Request, p *Project) {
+	var req struct {
+		Text  string `json:"text"`
+		Frame string `json:"frame"`
+	}
+	if json.NewDecoder(r.Body).Decode(&req) != nil || req.Text == "" {
+		http.Error(w, "text", 400)
+		return
+	}
+	if p.Busy {
+		reply(w, 409, map[string]string{"error": "busy"})
+		return
+	}
+	id := "r" + strconv.Itoa(len(s.Calls))
+	p.Run = &Run{ID: id, State: "running"}
+	if s.Busy {
+		p.Busy = true
+		reply(w, 202, map[string]string{"run": id})
+		return
+	}
+	files := map[string]string{"styles.css": "body { font-family: system-ui; border-radius: 12px }\n"}
+	if s.OnAsk != nil {
+		files = s.OnAsk(p, req.Text, req.Frame)
+	}
+	if _, err := s.edit(p, files); err != nil {
+		p.Run.State = "failed"
+	} else {
+		p.Run.State, p.Run.Reply = "done", "Done: "+req.Text
+	}
+	reply(w, 202, map[string]string{"run": id})
+}
+
+// Multipart builds a POST /api/brine/projects body (for tests of the fake).
+func Multipart(meta Meta, bundle []byte) (string, *bytes.Buffer) {
+	var b bytes.Buffer
+	mw := multipart.NewWriter(&b)
+	m, _ := json.Marshal(meta)
+	pw, _ := mw.CreateFormField("meta")
+	_, _ = pw.Write(m)
+	bw, _ := mw.CreateFormFile("bundle", "bundle")
+	_, _ = bw.Write(bundle)
+	_ = mw.Close()
+	return mw.FormDataContentType(), &b
+}

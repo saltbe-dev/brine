@@ -19,6 +19,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/LucasUltremare/brine/internal/vicent/fakebridge"
 	"io"
 	"net"
 	"net/http"
@@ -74,6 +75,10 @@ func main() {
 
 func uiHandler(secret string) http.Handler {
 	mux := common()
+	dir, _ := os.MkdirTemp("", "fakevicent-bridge")
+	bridge := &fakebridge.Server{Secret: secret, Dir: dir}
+	mux.Handle("/api/brine", bridge)
+	mux.Handle("/api/brine/", bridge)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		parent := r.Header.Get("X-Vicent-Parent-Origin")
@@ -95,6 +100,10 @@ func uiHandler(secret string) http.Handler {
 			return
 		}
 		uiOrigin := r.Header.Get("X-Vicent-UI-Origin")
+		if strings.HasPrefix(r.URL.Path, "/api/brine") {
+			mux.ServeHTTP(w, r) // Brine's server: no browser origin
+			return
+		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && (uiOrigin == "" || r.Header.Get("Origin") != uiOrigin) {
 			http.Error(w, "bad origin", http.StatusForbidden)
 			return
