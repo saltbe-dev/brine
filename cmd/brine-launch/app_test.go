@@ -28,6 +28,7 @@ func TestAppEnv(t *testing.T) {
 		"VICENT_EMBEDDED": "1", "VICENT_LISTEN": "127.0.0.1:7633", "VICENT_PREVIEW_LISTEN": "127.0.0.1:7634",
 		"VICENT_DATA_DIR": "/home/brine/vicent", "CLAUDE_CODE_OAUTH_TOKEN": "tok", "HOME": "/home/brine", "TERM": "xterm",
 		"VICENT_EMBED_SECRET_FILE": filepath.Join(appRunDir, "embed-secret"),
+		"VICENT_BROWSER":           "/opt/chrome-headless-shell/chrome", "VICENT_BROWSER_NO_SANDBOX": "1",
 	}
 	for k, v := range want {
 		if len(got[k]) != 1 || got[k][0] != v {

@@ -33,6 +33,9 @@ const appBinDir = "/opt/vicent/bin"
 // so Vicent deletes the file once it has read it. A variable for the tests.
 var appRunDir = "/tmp/brine-app"
 
+// chromePath is the image's Chrome (image/Dockerfile).
+const chromePath = "/opt/chrome-headless-shell/chrome"
+
 // appSecrets are what an app may receive on stdin: the Claude account and
 // the embed secret, which becomes a file.
 var appSecrets = map[string]bool{
@@ -56,6 +59,12 @@ var apps = map[string]app{
 			"VICENT_DATA_DIR=/home/brine/vicent",
 			"VICENT_LISTEN=127.0.0.1:7633",
 			"VICENT_PREVIEW_LISTEN=127.0.0.1:7634",
+			// The image's headless Chrome, for exports (PDF, PNG,
+			// PowerPoint). The wrapper, which finds its libraries; the
+			// binary alone fails on libgbm. No sandbox, as for
+			// brine-browser-mcp: the container is the sandbox.
+			"VICENT_BROWSER=" + chromePath,
+			"VICENT_BROWSER_NO_SANDBOX=1",
 		},
 	},
 }
