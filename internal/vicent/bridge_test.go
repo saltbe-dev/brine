@@ -13,6 +13,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/LucasUltremare/brine/internal/env"
+	"github.com/LucasUltremare/brine/internal/execx"
 	"github.com/LucasUltremare/brine/internal/session"
 	"github.com/LucasUltremare/brine/internal/session/bridgetest"
 	"github.com/LucasUltremare/brine/internal/store"
@@ -26,6 +28,8 @@ type fakeSessions struct {
 	working map[string]bool
 	told    []string
 	ran     bridgetest.Ran
+	woke    int
+	stills  int
 }
 
 func (f *fakeSessions) Get(_ context.Context, id string) (store.Session, error) {
@@ -49,13 +53,33 @@ func (f *fakeSessions) Workspace(ctx context.Context, id string) (session.Worksp
 	if x.Status != store.StatusRunning {
 		return session.Workspace{}, errors.New("session is " + x.Status)
 	}
-	return bridgetest.Local(nil, f.dirs[id], &f.ran), nil
+	ws := bridgetest.Local(nil, f.dirs[id], &f.ran)
+	run := ws.Exec
+	// The image's headless Chrome is not here: a picture stands in.
+	ws.Exec = func(ctx context.Context, argv []string, o env.ExecOpts) (execx.Result, error) {
+		if len(argv) > 3 && argv[3] == "brine-still" {
+			f.mu.Lock()
+			f.stills++
+			f.mu.Unlock()
+			return execx.Result{Stdout: fakebridge.PNG}, nil
+		}
+		return run(ctx, argv, o)
+	}
+	return ws, nil
 }
 
 func (f *fakeSessions) Working(id string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.working[id]
+}
+
+func (f *fakeSessions) Wake(_ context.Context, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.status[id] = ""
+	f.woke++
+	return nil
 }
 
 func (f *fakeSessions) Tell(_ context.Context, id, text string) error {
@@ -155,7 +179,16 @@ func TestBridgeRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	h := newBridgeHarness(t)
 	dir := h.session("web")
-	o, err := h.b.Open(ctx, OpenRequest{Session: "web", Paths: []string{"/login", "/", "//evil.example", "/login"}, By: "owner"})
+	_, err := h.b.Open(ctx, OpenRequest{Session: "web", Paths: []string{"/login"}, By: "owner"})
+	var q *SettingsQuestion
+	if !errors.As(err, &q) || len(q.Files) != 1 || q.Files[0].Name != ".env.local" || !slices.Equal(q.Files[0].Vars, []string{"API_KEY"}) {
+		t.Fatalf("settings question: %v %+v", err, q)
+	}
+	if strings.Contains(err.Error(), "very-secret") || len(h.v.Calls) != 0 {
+		t.Fatal("asked with a value, or after calling Vicent")
+	}
+	// No: the screen opens all the same, and the question is not asked again.
+	o, err := h.b.Open(ctx, OpenRequest{Session: "web", Paths: []string{"/login", "/", "//evil.example", "/login"}, Settings: "no", By: "owner"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +289,7 @@ func TestBridgeConflict(t *testing.T) {
 	ctx := context.Background()
 	h := newBridgeHarness(t)
 	dir := h.session("web")
-	o, err := h.b.Open(ctx, OpenRequest{Session: "web", Paths: []string{"/login"}})
+	o, err := h.b.Open(ctx, OpenRequest{Session: "web", Paths: []string{"/login"}, Settings: "no"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -292,17 +325,20 @@ func TestBridgeRefusals(t *testing.T) {
 	h := newBridgeHarness(t)
 	h.session("web")
 	h.v.Old = true
-	if _, err := h.b.Open(ctx, OpenRequest{Session: "web"}); !errors.Is(err, ErrOldVicent) {
+	if _, err := h.b.Open(ctx, OpenRequest{Session: "web", Settings: "no"}); !errors.Is(err, ErrOldVicent) {
 		t.Fatalf("old Vicent: %v", err)
 	}
 	h.v.Old = false
 	h.ss.status["web"] = store.StatusPaused
-	if _, err := h.b.Open(ctx, OpenRequest{Session: "web"}); err == nil {
-		t.Fatal("opened a paused session")
+	var off *SessionOffError
+	if _, err := h.b.Open(ctx, OpenRequest{Session: "web", Settings: "no"}); !errors.As(err, &off) || h.ss.woke != 0 {
+		t.Fatalf("a paused session: %v", err)
 	}
-	h.ss.status["web"] = ""
+	if _, err := h.b.Open(ctx, OpenRequest{Session: "web", Settings: "no", StartSession: true}); err != nil || h.ss.woke != 1 {
+		t.Fatalf("resume and open: %v", err)
+	}
 	h.b.M.cfg.EnvBin = filepath.Join(t.TempDir(), "none")
-	if _, err := h.b.Open(ctx, OpenRequest{Session: "web"}); !errors.Is(err, ErrNotInstalled) {
+	if _, err := h.b.Open(ctx, OpenRequest{Session: "web", Settings: "no"}); !errors.Is(err, ErrNotInstalled) {
 		t.Fatalf("not installed: %v", err)
 	}
 	if _, err := h.b.Review(ctx, "p9", "owner"); !errors.Is(err, ErrNoLink) {
@@ -321,7 +357,7 @@ func TestBridgeForTheAgent(t *testing.T) {
 	if _, err := h.b.Ask(ctx, "web", "more modern", "", "agent"); !errors.Is(err, ErrNoLink) {
 		t.Fatalf("ask before open: %v", err)
 	}
-	o, err := h.b.Open(ctx, OpenRequest{Session: "web", Paths: []string{"/"}, By: "agent"})
+	o, err := h.b.Open(ctx, OpenRequest{Session: "web", Paths: []string{"/"}, Settings: "no", By: "agent"})
 	if err != nil {
 		t.Fatal(err)
 	}

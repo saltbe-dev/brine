@@ -300,3 +300,23 @@ func (c *client) shot(ctx context.Context, id, frame string) ([]byte, error) {
 	}
 	return b, nil
 }
+
+// env gives the project's dev server the app's settings (contract v1.1).
+// Its error never carries Vicent's answer: it could echo a value.
+func (c *client) env(ctx context.Context, id string, vars map[string]string) error {
+	if vars == nil {
+		vars = map[string]string{}
+	}
+	b, err := json.Marshal(map[string]any{"vars": vars})
+	if err != nil {
+		return errors.New("the settings could not be encoded")
+	}
+	resp, _, err := c.do(ctx, "POST", "/api/brine/projects/"+id+"/env", bytes.NewReader(b), "application/json", jsonMax)
+	if err != nil {
+		return errors.New("Vicent could not be reached")
+	}
+	if resp.StatusCode/100 != 2 {
+		return fmt.Errorf("Vicent answered %d", resp.StatusCode)
+	}
+	return nil
+}

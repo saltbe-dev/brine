@@ -1,6 +1,8 @@
 package vicent
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -11,6 +13,7 @@ import (
 	"net"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -35,6 +38,8 @@ type Sessions interface {
 	Working(id string) bool
 	// Tell types a message into the session's CLI.
 	Tell(ctx context.Context, id, text string) error
+	// Wake resumes a paused session, or starts a stopped one.
+	Wake(ctx context.Context, id string) error
 }
 
 // Bridge runs the bridge.
@@ -55,9 +60,14 @@ type Bridge struct {
 	Log     *slog.Logger
 	// ReadyTimeout bounds the wait for Vicent to start (default 3 minutes).
 	ReadyTimeout time.Duration
+	// Tunnels reach the session's ports (tunnel.go); TunnelEvery is how
+	// often its list and life are checked (default 5 s).
+	Tunnels     TunnelHooks
+	TunnelEvery time.Duration
 
 	mu      sync.Mutex
 	reviews map[string]*Pending // by project
+	tunnels map[string]*tunnel  // by project
 	linkMu  sync.Mutex          // the stored links
 }
 
@@ -86,6 +96,11 @@ type Link struct {
 	Accepted *Accepted `json:"accepted,omitempty"`
 	// Unconfirmed is a head accepted that Vicent was not told of yet.
 	Unconfirmed string `json:"unconfirmed,omitempty"`
+	// DevPort is the session's dev server, left out of the tunnel.
+	DevPort int `json:"dev_port,omitempty"`
+	// Settings is the person's answer to using the app's .env settings in
+	// Vicent: "yes", "no", or "" (not asked yet). Never the values.
+	Settings string `json:"settings,omitempty"`
 }
 
 // Accepted is changes from Vicent that went into the session.
@@ -134,6 +149,23 @@ type UnsentError struct {
 
 func (e *UnsentError) Error() string {
 	return "Vicent has changes to this site that were not sent to the session: send them, or replace them with the session's code"
+}
+
+// SettingsQuestion: the app has .env settings and the person was not asked
+// yet whether Vicent may use them. Names only, never values.
+type SettingsQuestion struct {
+	Files []session.SettingsFile `json:"files"`
+}
+
+func (e *SettingsQuestion) Error() string {
+	return "use this app's settings in Vicent? They are given to its server while it is open, and are not saved there"
+}
+
+// SessionOffError: the session is paused or stopped; Open can start it.
+type SessionOffError struct{ State string }
+
+func (e *SessionOffError) Error() string {
+	return "the session is " + e.State + ": start it to open its screens in Vicent"
 }
 
 // StartError: Vicent cannot start; State says why (no-account, no-memory…).
@@ -302,7 +334,12 @@ type OpenRequest struct {
 	Paths []string
 	// Replace drops changes Vicent did not send (the person confirmed).
 	Replace bool
-	By      string
+	// Settings answers the question about the app's .env settings ("yes",
+	// "no"); "" keeps the earlier answer, or asks.
+	Settings string
+	// StartSession resumes or starts the session when it is off.
+	StartSession bool
+	By           string
 }
 
 // Opened is a copy open in Vicent.
@@ -311,6 +348,12 @@ type Opened struct {
 	Path    string   `json:"path"`
 	Missing []string `json:"missing,omitempty"`
 	Session string   `json:"session"`
+	// Server: the session's own web server answers (else Vicent runs the
+	// copy alone, and the session can be asked to start it).
+	Server bool `json:"server"`
+	// Stills: pictures of the screens sent, shown while Vicent prepares.
+	Stills   int    `json:"stills"`
+	Settings string `json:"settings,omitempty"`
 }
 
 // cleanPaths keeps paths on the site: "/…", no scheme or host, at most 20.
@@ -347,11 +390,52 @@ func (b *Bridge) Open(ctx context.Context, r OpenRequest) (o Opened, err error) 
 			b.audit(ctx, r.By, "open_in_vicent", x.Name, strings.Join(cleanPaths(r.Paths), " "), err)
 		}
 	}()
-	b.step(x.ID, "open", "starting", nil)
+	if x.Status != store.StatusRunning {
+		if !r.StartSession {
+			return o, &SessionOffError{State: x.Status}
+		}
+		b.step(x.ID, "open", "session", nil)
+		if err := b.Sessions.Wake(ctx, x.ID); err != nil {
+			return o, err
+		}
+	}
 	ws, err := b.Sessions.Workspace(ctx, x.ID)
 	if err != nil {
 		return o, err
 	}
+	listening := b.tunnelPorts(ctx, x, 0)
+	port := r.Port
+	if port == 0 {
+		port = likelyPort(listening)
+	}
+	o.Server = port != 0 && slices.Contains(listening, port)
+	dir := ""
+	if b.Dir != nil {
+		dir = b.Dir(ctx, x, port)
+	}
+	if d, ok := session.CleanDir(dir); ok {
+		dir = d
+	} else {
+		dir = ""
+	}
+	id := b.linkID(x.ID, dir)
+	b.linkMu.Lock()
+	prev := b.links(ctx)[id]
+	b.linkMu.Unlock()
+	// The app's settings: asked once per session and app, names only.
+	answer := r.Settings
+	if answer != "yes" && answer != "no" {
+		answer = ""
+		if prev != nil {
+			answer = prev.Settings
+		}
+	}
+	if answer == "" {
+		if files, _, err := ws.Settings(ctx, dir); err == nil && len(files) > 0 {
+			return o, &SettingsQuestion{Files: files}
+		}
+	}
+	b.step(x.ID, "open", "starting", nil)
 	if err := b.ready(ctx); err != nil {
 		return o, err
 	}
@@ -359,14 +443,6 @@ func (b *Bridge) Open(ctx context.Context, r OpenRequest) (o Opened, err error) 
 	if err := c.version(ctx); err != nil {
 		return o, err
 	}
-	dir := ""
-	if b.Dir != nil {
-		dir = b.Dir(ctx, x, r.Port)
-	}
-	id := b.linkID(x.ID, dir)
-	b.linkMu.Lock()
-	prev := b.links(ctx)[id]
-	b.linkMu.Unlock()
 	if prev != nil && prev.Project != "" && !r.Replace {
 		// Ask before copying when Vicent holds unsent changes.
 		if st, err := c.project(ctx, prev.Project); err == nil && st.Unsent.Files > 0 {
@@ -381,13 +457,21 @@ func (b *Bridge) Open(ctx context.Context, r OpenRequest) (o Opened, err error) 
 	if err != nil {
 		return o, err
 	}
-	b.step(x.ID, "open", "sending", nil)
 	meta := projectMeta{Link: id, Name: x.Name, Session: x.Name, Base: snap.Base, Dir: dir,
 		Paths: cleanPaths(r.Paths), Missing: snap.Missing, Replace: r.Replace}
 	if meta.Missing == nil {
 		meta.Missing = []string{}
 	}
-	got, code, err := c.create(ctx, meta, snap.Bundle)
+	var extra []extraPart
+	if o.Server {
+		b.step(x.ID, "open", "stills", nil)
+		if z, n := stills(ctx, ws, port, meta.Paths); n > 0 {
+			extra = append(extra, extraPart{"stills", "application/zip", z})
+			o.Stills = n
+		}
+	}
+	b.step(x.ID, "open", "sending", nil)
+	got, code, err := c.create(ctx, meta, snap.Bundle, extra...)
 	if err != nil {
 		return o, err
 	}
@@ -397,13 +481,17 @@ func (b *Bridge) Open(ctx context.Context, r OpenRequest) (o Opened, err error) 
 	if code == 409 {
 		return o, &UnsentError{Project: got.ID, Path: "/p/" + got.ID, Files: cleanFiles(got.Files)}
 	}
-	if _, err := b.updateLink(ctx, id, func(l *Link) {
-		*l = Link{ID: id, Session: x.ID, Dir: dir, Project: got.ID, Base: snap.Base, At: time.Now()}
-	}); err != nil {
+	l, err := b.updateLink(ctx, id, func(l *Link) {
+		*l = Link{ID: id, Session: x.ID, Dir: dir, Project: got.ID, Base: snap.Base, At: time.Now(), DevPort: port, Settings: answer}
+	})
+	if err != nil {
 		return o, err
 	}
 	b.dropReview(got.ID, "replaced")
-	return Opened{Project: got.ID, Path: "/p/" + got.ID, Missing: snap.Missing, Session: x.Name}, nil
+	b.step(x.ID, "open", "tunnel", nil)
+	b.startTunnel(l)
+	o.Project, o.Path, o.Missing, o.Session, o.Settings = got.ID, "/p/"+got.ID, snap.Missing, x.Name, answer
+	return o, nil
 }
 
 func cleanFiles(in []string) []string {
@@ -641,7 +729,9 @@ func (b *Bridge) HandToAgent(ctx context.Context, project, by string) (err error
 	if !ok {
 		return ErrNoReview
 	}
-	defer func() { b.audit(ctx, by, "vicent_to_agent", p.SessionName, fmt.Sprintf("%d conflicts", len(p.Conflicts)), err) }()
+	defer func() {
+		b.audit(ctx, by, "vicent_to_agent", p.SessionName, fmt.Sprintf("%d conflicts", len(p.Conflicts)), err)
+	}()
 	if b.Sessions.Working(p.Session) {
 		return ErrAgentWorking
 	}
@@ -805,4 +895,126 @@ func (b *Bridge) Propose(ctx context.Context, sessionName, by string) (*Pending,
 			fmt.Sprintf("%d files for %s. Nothing changes until you accept.", p.Diff.Total, x.Name), "/vicent/p/"+p.Project)
 	}
 	return p, nil
+}
+
+// likely is the order dev servers' ports are tried in, as the preview does.
+var likely = []int{5173, 3000, 4321, 8080, 8000, 4200, 5000, 3001, 5174}
+
+func likelyPort(ports []int) int {
+	for _, p := range likely {
+		if slices.Contains(ports, p) {
+			return p
+		}
+	}
+	if len(ports) > 0 {
+		return ports[0]
+	}
+	return 0
+}
+
+// MaxStills bounds the stills sent with a copy, all together.
+const MaxStills = 20 << 20
+
+// stills takes a picture of each screen (at most 5) as the session's own
+// server shows it, for Vicent to show at once: a zip of "<n>.png" and
+// "paths.json" ({"0.png":"/login"}). Any that fails is left out.
+func stills(ctx context.Context, ws session.Workspace, port int, paths []string) ([]byte, int) {
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	names := map[string]string{}
+	total := 0
+	for i, p := range paths {
+		if i == 5 {
+			break
+		}
+		png, err := ws.Still(ctx, port, p, 1280, 800)
+		if err != nil || total+len(png) > MaxStills {
+			continue
+		}
+		name := strconv.Itoa(i) + ".png"
+		w, err := zw.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store})
+		if err != nil {
+			continue
+		}
+		_, _ = w.Write(png)
+		names[name] = p
+		total += len(png)
+	}
+	if len(names) == 0 {
+		return nil, 0
+	}
+	m, _ := json.Marshal(names)
+	if w, err := zw.Create("paths.json"); err == nil {
+		_, _ = w.Write(m)
+	}
+	if zw.Close() != nil {
+		return nil, 0
+	}
+	return buf.Bytes(), len(names)
+}
+
+// sendSettings gives the app's settings to Vicent for the project, when the
+// person said yes. The values are read in the session's container each
+// time, kept by no one in Brine, and never in a log, an event or an error.
+func (b *Bridge) sendSettings(ctx context.Context, l Link) {
+	if l.Settings != "yes" {
+		return
+	}
+	ws, err := b.Sessions.Workspace(ctx, l.Session)
+	if err != nil {
+		return
+	}
+	_, vars, err := ws.Settings(ctx, l.Dir)
+	if err != nil {
+		return
+	}
+	if err := b.client().env(ctx, l.Project, vars); err != nil && b.Log != nil {
+		b.Log.Warn("vicent: could not give the app's settings to Vicent", "project", l.Project, "err", err)
+	}
+}
+
+// SetSettings changes the answer about the app's settings: yes gives them
+// to Vicent now; no takes them back.
+func (b *Bridge) SetSettings(ctx context.Context, project string, use bool, by string) (err error) {
+	l, ok := b.LinkFor(ctx, project)
+	if !ok {
+		return ErrNoLink
+	}
+	answer := map[bool]string{true: "yes", false: "no"}[use]
+	defer func() { b.audit(ctx, by, "vicent_settings", project, answer, err) }()
+	if l, err = b.updateLink(ctx, l.ID, func(l *Link) { l.Settings = answer }); err != nil {
+		return err
+	}
+	if use {
+		b.sendSettings(ctx, l)
+		return nil
+	}
+	if b.M.getState() != StateReady {
+		return nil // Vicent is not running: it holds nothing
+	}
+	return b.client().env(ctx, project, map[string]string{})
+}
+
+// StartServer asks the session's agent to start its web server, so the
+// copy in Vicent can reach the session's backend (the preview offers the
+// same).
+func (b *Bridge) StartServer(ctx context.Context, project, by string) (err error) {
+	l, ok := b.LinkFor(ctx, project)
+	if !ok {
+		return ErrNoLink
+	}
+	x, err := b.Sessions.Get(ctx, l.Session)
+	if err != nil {
+		return err
+	}
+	defer func() { b.audit(ctx, by, "vicent_start_server", x.Name, "", err) }()
+	if x.Status != store.StatusRunning {
+		if err := b.Sessions.Wake(ctx, x.ID); err != nil {
+			return err
+		}
+	}
+	if b.Sessions.Working(x.ID) {
+		return ErrAgentWorking
+	}
+	return b.Sessions.Tell(ctx, x.ID, "Start this project's web server for development (for example npm run dev), in the background so it keeps running, and say on which port it listens. Do not change any file.")
 }

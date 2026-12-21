@@ -47,7 +47,12 @@ type Project struct {
 	Busy   bool
 	Run    *Run
 	Opens  int // POSTs for it
+	// Env is what Brine gave for the dev server (contract v1.1); Stills the
+	// names in the stills part.
+	Env    map[string]string
+	Stills []string
 	repo   string
+	tun    *tunnel
 }
 
 // Run is an ask.
@@ -168,6 +173,18 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		reply(w, 200, map[string]bool{"ok": true})
 	}))
+	mux.HandleFunc("POST /api/brine/projects/{id}/env", s.with(func(w http.ResponseWriter, r *http.Request, p *Project) {
+		var req struct {
+			Vars map[string]string `json:"vars"`
+		}
+		if json.NewDecoder(r.Body).Decode(&req) != nil || req.Vars == nil {
+			http.Error(w, "vars", 400)
+			return
+		}
+		p.Env = req.Vars
+		reply(w, 200, map[string]bool{"ok": true})
+	}))
+	mux.HandleFunc("GET /api/brine/projects/{id}/tunnel", s.tunnel)
 	mux.HandleFunc("GET /api/brine/projects/{id}/frames/{fid}/shot", s.with(func(w http.ResponseWriter, r *http.Request, p *Project) {
 		for _, f := range p.Frames {
 			if f.ID == r.PathValue("fid") {
@@ -219,7 +236,7 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var meta Meta
-	var bundle []byte
+	var bundle, stills []byte
 	for i := 0; ; i++ {
 		part, err := mr.NextPart()
 		if err == io.EOF {
@@ -238,6 +255,8 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 			}
 		case i == 1 && part.FormName() == "bundle":
 			bundle = b
+		case i == 2 && part.FormName() == "stills":
+			stills = b
 		default:
 			http.Error(w, "parts: meta, then bundle", 400)
 			return
@@ -284,7 +303,7 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	p.Meta, p.Base, p.Head, p.Frames = meta, meta.Base, meta.Base, nil
+	p.Meta, p.Base, p.Head, p.Frames, p.Stills = meta, meta.Base, meta.Base, nil, zipNames(stills)
 	for _, path := range meta.Paths {
 		addFrame(p, "", path)
 	}
