@@ -229,6 +229,17 @@ set -e
 [ "$code" -le 1 ] || { echo "merge failed" >&2; exit 4; }
 merged=$(head -z -n 1 "$t/merge" | tr -d '\0')
 tail -z -n +2 "$t/merge" | head -c 65536 > "$t/conflicts"
+# The commit: HEAD plus Vicent's change only (base..theirs merged into
+# HEAD's tree), never the session's uncommitted edits. When the two cannot
+# be told apart, $commit_tree is empty: nothing is committed.
+old=$(g rev-parse -q --verify HEAD || true)
+if [ -n "$old" ]; then head_tree=$(g rev-parse "$old^{tree}"); else head_tree=$(g hash-object -t tree /dev/null); fi
+set +e
+g merge-tree --write-tree --no-messages -z --merge-base="$base" "$head_tree" "$theirs_tree" > "$t/commit-merge"
+ccode=$?
+set -e
+commit_tree=
+if [ "$ccode" = 0 ]; then commit_tree=$(head -z -n 1 "$t/commit-merge" | tr -d '\0'); fi
 `
 
 // reviewScript: $1 the clone, $2 the base, $3 theirs, $4 the separator.
@@ -240,6 +251,8 @@ cd "$1"
 base="$2"; theirs="$3"; sep="$4"
 ` + prepareScript + `
 cat "$t/conflicts"
+printf '%s' "$sep"
+if [ -n "$commit_tree" ]; then echo commit; else echo uncommitted; fi
 printf '%s' "$sep"
 d() { g diff --no-color --no-ext-diff --no-textconv -M "$@" "$base" "$theirs_tree"; }
 printf '%s\n' "$base"
@@ -257,6 +270,10 @@ exit 0
 type Review struct {
 	Diff      Diff     `json:"diff"`
 	Conflicts []string `json:"conflicts"`
+	// Uncommitted: Vicent's changes touch the session's own uncommitted
+	// edits so that they cannot be told apart. Accepting leaves everything
+	// in the work tree, with no commit.
+	Uncommitted bool `json:"uncommitted"`
 }
 
 // Review compares base..theirs with the session's work.
@@ -276,10 +293,11 @@ func (w Workspace) Review(ctx context.Context, base, theirs string) (Review, err
 		return Review{}, fmt.Errorf("comparing the changes: %s", lastLine(string(r.Stderr)))
 	}
 	conflicts, rest, ok := strings.Cut(string(r.Stdout), sep)
-	if !ok {
+	mode, rest, ok2 := strings.Cut(rest, sep)
+	if !ok || !ok2 {
 		return Review{}, errors.New("comparing the changes: unexpected output")
 	}
-	return Review{Diff: parseDiff(rest, sep), Conflicts: pathList(conflicts)}, nil
+	return Review{Diff: parseDiff(rest, sep), Conflicts: pathList(conflicts), Uncommitted: strings.TrimSpace(mode) != "commit"}, nil
 }
 
 func pathList(nul string) []string {
@@ -298,10 +316,13 @@ func pathList(nul string) []string {
 // The three-way merge of the work tree, base and theirs: with a conflict
 // nothing changes and the conflicted paths are printed after "conflict".
 // Else the files change in place (read-tree refuses to overwrite a file
-// that changed meanwhile), and one commit on the session's branch holds the
-// files that changed, as they are after the merge; the rest of the work
-// stays as it was, staged or not. Hooks never run: the commit is made with
-// commit-tree. Prints "ok <commit> <theirs tree>", or "same".
+// that changed meanwhile), and one commit goes on the session's branch; the
+// rest of the work stays as it was. The commit is HEAD plus Vicent's change only: the
+// session's uncommitted edits stay uncommitted, in the work tree, even in
+// the same files (whose index entries become the commit's: staged edits
+// there become unstaged). When the two cannot be told apart, nothing is
+// committed ("uncommitted <theirs tree>"). Hooks never run: the commit is
+// made with commit-tree. Prints "ok <commit> <theirs tree>", or "same".
 const applyScript = `set -e
 cd "$1"
 ` + bridgeGit + `
@@ -311,10 +332,9 @@ if [ "$code" = 1 ]; then printf 'conflict\n'; cat "$t/conflicts"; exit 0; fi
 g diff --no-ext-diff --name-only --no-renames -z "$ours" "$merged" > "$t/paths"
 if [ ! -s "$t/paths" ]; then echo same; exit 0; fi
 GIT_INDEX_FILE="$t/ours" g read-tree -m -u "$ours" "$merged"
-old=$(g rev-parse -q --verify HEAD || true)
-if [ -n "$old" ]; then GIT_INDEX_FILE="$t/commit" g read-tree "$old"; else GIT_INDEX_FILE="$t/commit" g read-tree --empty; fi
-GIT_INDEX_FILE="$t/commit" GIT_LITERAL_PATHSPECS=1 g reset -q "$merged" --pathspec-from-file="$t/paths" --pathspec-file-nul
-tree=$(GIT_INDEX_FILE="$t/commit" g write-tree)
+if [ -z "$commit_tree" ] || [ "$commit_tree" = "$head_tree" ]; then echo "uncommitted $theirs_tree"; exit 0; fi
+g diff --no-ext-diff --name-only --no-renames -z "$head_tree" "$commit_tree" > "$t/paths"
+tree="$commit_tree"
 if ! g var GIT_COMMITTER_IDENT >/dev/null 2>&1 || ! g var GIT_AUTHOR_IDENT >/dev/null 2>&1; then
   export GIT_AUTHOR_NAME=Brine GIT_AUTHOR_EMAIL=brine@localhost GIT_COMMITTER_NAME=Brine GIT_COMMITTER_EMAIL=brine@localhost
 fi
@@ -326,6 +346,8 @@ echo "ok $c $theirs_tree"
 
 // Applied is a merge that went in.
 type Applied struct {
+	// Commit holds Vicent's changes only; "" when they could not be told
+	// apart from the session's uncommitted edits (all left in the work tree).
 	Commit string `json:"commit"`
 	// Tree is theirs as applied (what Vicent keeps for itself left out):
 	// the base to undo it.
@@ -364,6 +386,9 @@ func (w Workspace) Apply(ctx context.Context, base, theirs, message string) (App
 	f := strings.Fields(out)
 	if len(f) == 1 && f[0] == "same" {
 		return Applied{}, ErrNothing
+	}
+	if len(f) == 2 && f[0] == "uncommitted" && ValidObject(f[1]) {
+		return Applied{Tree: f[1]}, nil
 	}
 	if len(f) != 3 || f[0] != "ok" || !ValidObject(f[1]) || !ValidObject(f[2]) {
 		return Applied{}, errors.New("bringing the changes in: unexpected output")

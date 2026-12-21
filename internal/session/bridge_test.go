@@ -329,3 +329,72 @@ func TestBridgeTooLarge(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+// The commit holds Vicent's changes only: the session's uncommitted edits,
+// even in the same file, stay uncommitted. When they cannot be told apart,
+// nothing is committed and the review says so.
+func TestBridgeCommitHoldsOnlyVicent(t *testing.T) {
+	ctx := context.Background()
+	r := newRepo(t)
+	r.write("page.css", "a\nb\nc\nd\ne\nf\ng\nh\ni\n")
+	r.write("other.css", "x\n")
+	r.git("add", "-A")
+	r.git("commit", "-q", "-m", "one")
+	ws := bridgetest.Local(t, r.dir, nil)
+	s, err := ws.Snapshot(ctx, link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := receive(t, s)
+	head := v.commit(map[string]string{"page.css": "A\nb\nc\nd\ne\nf\ng\nh\ni\n"})
+	// The session's own edit, uncommitted, at the other end of the file.
+	r.write("page.css", "a\nb\nc\nd\ne\nf\ng\nh\nI\n")
+	if err := ws.Fetch(ctx, link, s.Base, head, v.bundle()); err != nil {
+		t.Fatal(err)
+	}
+	if rv, err := ws.Review(ctx, s.Base, head); err != nil || rv.Uncommitted {
+		t.Fatalf("review: %+v %v", rv, err)
+	}
+	a, err := ws.Apply(ctx, s.Base, head, "Design from Vicent")
+	if err != nil || a.Commit == "" {
+		t.Fatalf("apply: %+v %v", a, err)
+	}
+	if got := r.git("show", "HEAD:page.css"); got != "A\nb\nc\nd\ne\nf\ng\nh\ni" {
+		t.Errorf("the commit holds %q", got)
+	}
+	if r.read("page.css") != "A\nb\nc\nd\ne\nf\ng\nh\nI\n" {
+		t.Errorf("work tree %q", r.read("page.css"))
+	}
+	if st := r.git("status", "--porcelain"); st != "M page.css" {
+		t.Errorf("the session's edit is not left uncommitted: %q", st)
+	}
+
+	// Vicent changed a line the session had edited, uncommitted, before the
+	// copy: no commit, everything in the work tree.
+	r2 := newRepo(t)
+	r2.write("page.css", "a\nb\nc\n")
+	r2.git("add", "-A")
+	r2.git("commit", "-q", "-m", "one")
+	r2.write("page.css", "a\nB\nc\n")
+	ws2 := bridgetest.Local(t, r2.dir, nil)
+	s2, err := ws2.Snapshot(ctx, link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v2 := receive(t, s2)
+	head2 := v2.commit(map[string]string{"page.css": "a\nBB\nc\n"})
+	if err := ws2.Fetch(ctx, link, s2.Base, head2, v2.bundle()); err != nil {
+		t.Fatal(err)
+	}
+	if rv, _ := ws2.Review(ctx, s2.Base, head2); !rv.Uncommitted {
+		t.Error("the review does not say it stays uncommitted")
+	}
+	before := r2.git("rev-parse", "HEAD")
+	a, err = ws2.Apply(ctx, s2.Base, head2, "Design from Vicent")
+	if err != nil || a.Commit != "" {
+		t.Fatalf("apply: %+v %v", a, err)
+	}
+	if r2.git("rev-parse", "HEAD") != before || r2.read("page.css") != "a\nBB\nc\n" {
+		t.Errorf("head moved or not applied: %q", r2.read("page.css"))
+	}
+}
