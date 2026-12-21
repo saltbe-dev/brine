@@ -682,18 +682,16 @@ export function ProjectBar({ onError }: { onError: (m: string) => void }) {
     // back), else every 30 s: Vicent's run may reach a usage limit, or come
     // back from one.
     const read = () =>
-      api
-        .bridgeInfo(project)
-        .then(
-          (i) => {
-            if (!live) return;
-            setInfo(i);
-            next = setTimeout(() => void read(), i.tunnel.up ? 30_000 : 3_000);
-          },
-          () => {
-            if (live) next = setTimeout(() => void read(), 30_000);
-          },
-        );
+      api.bridgeInfo(project).then(
+        (i) => {
+          if (!live) return;
+          setInfo(i);
+          next = setTimeout(() => void read(), i.tunnel.up ? 30_000 : 3_000);
+        },
+        () => {
+          if (live) next = setTimeout(() => void read(), 30_000);
+        },
+      );
     void read();
     return () => {
       live = false;

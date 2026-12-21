@@ -6,3 +6,4 @@ docs/design/
 .claude/
 # Recorded tool output, kept verbatim
 internal/hwinfo/testdata/
+internal/vicent/testdata/*.json

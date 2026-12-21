@@ -151,7 +151,7 @@ The person chooses the CLI and its model inside Vicent, among the connected ones
     a paused or stopped Vicent gets them when it next starts. With no account left, Vicent
     stops and the tab asks for one.
 - `PUT /api/brine/clis` `{"clis":[{"id","name","connected","limited","resets_at",
-  "models":[{"id","name"}]}]}`: ids `claude`, `codex`, `gemini`, `antigravity`, always all
+"models":[{"id","name"}]}]}`: ids `claude`, `codex`, `gemini`, `antigravity`, always all
   four, in that order. `connected` only once the running Vicent has the credentials;
   `limited` and `resets_at` (unix ms, 0 unknown) as Brine's chat last saw them; models are
   aliases (`default` leaves it to the CLI; Claude Code: `fable`, `opus`, `sonnet`, `haiku`);
