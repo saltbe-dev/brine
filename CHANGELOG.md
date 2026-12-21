@@ -33,6 +33,11 @@ version is listed as unreleased.
   Antigravity reach it as they reach a session, and Vicent is told which are connected, which
   are at their limit and their models, so you choose there. Connecting or removing an account
   while Vicent runs takes effect once it is idle, without losing anything.
+- **Give Vicent a repository to read.** When Vicent asks for one, Brine shows its projects and
+  your GitHub repositories (Vicent never sees the list); the one you pick reaches that Vicent
+  project as its latest commit's files, without `.env` files or keys, and can be refreshed or
+  removed. Brine's agent can do the same when you name the repository. Not for view-only
+  devices.
 - **Claude Code with an API key at its rate limit** gets the same choice. It used to end, after
   minutes of Claude Code's own retries, with only "Request rejected (429)"; while it retries,
   the reply now says it is at its rate limit and trying again.

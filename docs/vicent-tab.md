@@ -277,10 +277,35 @@ the changes back through **Review changes from Vicent**, and nothing enters the 
   `{"0.png":"/login","0-phone.png":"/login","2.png":"/settings"}`. Only the entries in the zip
   are in it.
 
+### References
+
+A repository Vicent may read while it designs one project (a design system, the app's
+other site).
+
+- Vicent's page posts `{vicentPickRepo: {project}}` to Brine's page (checked: the frame's
+  own window and origin, an id of `[A-Za-z0-9_-]{1,64}`). Brine shows the picker: its
+  projects, and the repositories of the connected GitHub account that are not one yet.
+  Vicent never sees the list. Not for view-only devices.
+- On a choice: `PUT /api/brine/projects/{id}/references/{ref}`, multipart, `meta` (JSON
+  `{name, commit}`; `commit` is the repository's HEAD) then `bundle`: one commit without
+  parents, branch `refs/heads/main`, holding the tracked files at HEAD less submodules,
+  `.env*`, keys and token files (`*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`,
+  `*.ppk`, `*.asc`, `*.gpg`, `*.kdbx`, `id_rsa`/`id_ecdsa`/`id_ed25519`/`id_dsa` but their
+  `.pub`, `.netrc`, `.npmrc`, `.pypirc`, `.git-credentials`, `.htpasswd`, `credentials`,
+  `credentials.json`), even when tracked; uncommitted work never goes. At most 100 MiB,
+  10 references a project. `{ref}` is `p-<project id>` or `gh-<owner-name>`, lowercase
+  `[a-z0-9-]`. The same `{ref}` again replaces it (**Refresh**: the repository's current
+  HEAD). `DELETE` the same path removes it (404 is taken as gone).
+- Built from Brine's folder of the project, or a clone of the GitHub repository made once
+  with its account (not made a project); the folder is only read (the work is in a
+  throwaway repository that borrows its objects).
+- Audit: `vicent_reference` (`kind:id`), `vicent_reference_removed`.
+
 ### By conversation
 
 `vicent_open`, `vicent_add_screen`, `vicent_ask`, `vicent_status`, `vicent_look` (answers with
-the PNG), `vicent_cancel` follow the autonomy rules and are audited. `vicent_propose` only
+the PNG), `vicent_cancel`, `vicent_add_reference` (a Brine project's name or `owner/name` on GitHub, for
+the project the session has open) follow the autonomy rules and are audited. `vicent_propose` only
 prepares the review and notifies full-access devices: nothing is applied, in every mode. When
 the app has `.env` settings the person has not answered about, `vicent_open` opens the screen
 without them, and its answer says so and how to allow them (Open in Vicent once from the
