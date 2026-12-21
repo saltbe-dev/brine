@@ -212,15 +212,22 @@ the changes back through **Review changes from Vicent**, and nothing enters the 
   Vicent chooses stream ids, one per connection, not reused while that stream is open.
   - `1` open, Vicent → Brine, payload the port (2 bytes, big-endian). No acknowledgement:
     Vicent may send data at once; Brine queues it while it dials.
-  - `2` data, both ways, payload 1 to 32768 bytes. A bigger message breaks the tunnel.
+  - `2` data, both ways, payload 1 to 32768 bytes. A bigger message breaks the tunnel; a
+    message is up to 32773 bytes, so a read limit must allow that.
   - `3` close, either side, empty payload: the stream is over; the other side closes its
     connection. A close for an unknown stream is ignored.
+  - `4` window, both ways, payload 4 bytes (big-endian, unsigned): how many more bytes of
+    data the sender of this frame takes on that stream.
+- Windows: on a new stream each side may send 262144 bytes (256 KiB) of data; then only
+  what the other side grants with `4`. Each side grants as it hands the bytes to the
+  connection at its end (Brine: once half the window was written). Data beyond the window
+  closes the stream. Neither side's WebSocket reader ever waits on one stream: a slow
+  reader slows its own sender only.
 - Refusals are a close for that stream, at once: a port not in Brine's current list, an id
   already open, a 65th open stream, an open payload that is not 2 bytes, a dial that fails
   (10 s). Data for an unknown stream is ignored.
 - Limits: 64 open streams per tunnel; a stream with no data either way for 5 minutes is
-  closed by Brine; a stream whose queue (64 messages) is full is closed by Brine, so one
-  stream cannot hold up the others; a write that blocks for 30 s breaks the tunnel.
+  closed by Brine; a write to the WebSocket that blocks for 30 s breaks the tunnel.
 - Brine dials only listed ports, only in that project's session's container
   (`brine-launch dial`): never another session, this computer or another address. The dev
   server's own port, 7633 and 7634 are never listed. Brine never wakes Vicent for a tunnel.

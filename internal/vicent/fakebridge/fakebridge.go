@@ -49,7 +49,7 @@ type Project struct {
 	Opens  int // POSTs for it
 	// Env is what Brine gave for the dev server (contract v1.1); Stills the
 	// names in the stills part.
-	Env    map[string]string
+	Env map[string]string
 	// before is each accepted head's earlier base, for undone.
 	before map[string]string
 	Stills []string

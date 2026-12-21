@@ -31,6 +31,14 @@ import (
 //     session's container, or closes the stream at once.
 //     2 data: up to 32 KiB.
 //     3 close: either side; the stream is over.
+//     4 window: either side, 4 bytes, big-endian: how many more bytes
+//     of data the sender of this frame takes on that stream.
+//
+// Each side may send at most TunnelWindow bytes of data on a stream
+// before the other grants more (4), which it does as it hands the bytes
+// to the connection at its end. A slow reader thus slows its sender, and
+// neither side's WebSocket reader ever waits on a stream: one stream
+// cannot hold up the others. Data beyond the window closes the stream.
 //
 // Brine dials only ports in the list it sent, only in that session's
 // container (never another session, this computer or another address).
@@ -38,9 +46,10 @@ import (
 
 // Tunnel frame kinds.
 const (
-	tunOpen  = 1
-	tunData  = 2
-	tunClose = 3
+	tunOpen   = 1
+	tunData   = 2
+	tunClose  = 3
+	tunWindow = 4
 )
 
 // Tunnel limits.
@@ -48,6 +57,9 @@ const (
 	TunnelMaxStreams = 64
 	TunnelIdle       = 5 * time.Minute
 	tunChunk         = 32 << 10
+	// TunnelWindow is what each side may send on a new stream before the
+	// other grants more.
+	TunnelWindow = 256 << 10
 )
 
 // TunnelHooks reach the session's container (internal/preview).
@@ -72,10 +84,101 @@ type tunnel struct {
 
 type tstream struct {
 	conn net.Conn
-	in   chan []byte
 	done chan struct{}
 	last time.Time
 	once sync.Once
+
+	fmu    sync.Mutex
+	q      [][]byte      // from Vicent, not yet written to the connection
+	room   int           // what Vicent may still send
+	credit int           // what Brine may still send
+	qwake  chan struct{} // something queued
+	cwake  chan struct{} // credit granted
+}
+
+func newTstream() *tstream {
+	return &tstream{done: make(chan struct{}), last: time.Now(), room: TunnelWindow, credit: TunnelWindow,
+		qwake: make(chan struct{}, 1), cwake: make(chan struct{}, 1)}
+}
+
+func poke(c chan struct{}) {
+	select {
+	case c <- struct{}{}:
+	default:
+	}
+}
+
+// push queues data from Vicent without waiting; false when it is beyond
+// the window Brine granted.
+func (s *tstream) push(p []byte) bool {
+	s.fmu.Lock()
+	if len(p) > s.room {
+		s.fmu.Unlock()
+		return false
+	}
+	s.room -= len(p)
+	s.q = append(s.q, slices.Clone(p))
+	s.fmu.Unlock()
+	poke(s.qwake)
+	return true
+}
+
+// pop waits for queued data; false once the stream is over.
+func (s *tstream) pop() ([]byte, bool) {
+	for {
+		s.fmu.Lock()
+		if len(s.q) > 0 {
+			p := s.q[0]
+			s.q[0] = nil
+			s.q = s.q[1:]
+			s.fmu.Unlock()
+			return p, true
+		}
+		s.fmu.Unlock()
+		select {
+		case <-s.qwake:
+		case <-s.done:
+			return nil, false
+		}
+	}
+}
+
+// grant opens the window by n, before Vicent is told.
+func (s *tstream) grant(n int) {
+	s.fmu.Lock()
+	s.room += n
+	s.fmu.Unlock()
+}
+
+// granted adds what Vicent takes more of.
+func (s *tstream) granted(n uint32) {
+	s.fmu.Lock()
+	s.credit = int(min(int64(s.credit)+int64(n), 1<<30))
+	s.fmu.Unlock()
+	poke(s.cwake)
+}
+
+// waitCredit waits until Brine may send; false once the stream is over.
+func (s *tstream) waitCredit() (int, bool) {
+	for {
+		s.fmu.Lock()
+		c := s.credit
+		s.fmu.Unlock()
+		if c > 0 {
+			return c, true
+		}
+		select {
+		case <-s.cwake:
+		case <-s.done:
+			return 0, false
+		}
+	}
+}
+
+func (s *tstream) spend(n int) {
+	s.fmu.Lock()
+	s.credit -= n
+	s.fmu.Unlock()
 }
 
 // TunnelState is what the UI shows of a tunnel.
@@ -289,15 +392,22 @@ func (b *Bridge) tunnelOnce(ctx context.Context, t *tunnel) error {
 			port := int(binary.BigEndian.Uint16(payload))
 			b.openStream(ctx, t, x, id, port, send)
 		case tunData:
-			if s := t.stream(id); s != nil {
-				select {
-				case s.in <- slices.Clone(payload):
-				case <-s.done:
-				default:
-					// A stream that does not drain must not hold up the others.
-					t.drop(id)
+			// Never waits: a stream that drains slowly holds up only its
+			// sender, through the window.
+			if s := t.stream(id); s != nil && len(payload) > 0 && !s.push(payload) {
+				if t.drop(id) {
 					_ = send(websocket.MessageBinary, frame(tunClose, id, nil))
 				}
+			}
+		case tunWindow:
+			if s := t.stream(id); s != nil {
+				if len(payload) != 4 {
+					if t.drop(id) {
+						_ = send(websocket.MessageBinary, frame(tunClose, id, nil))
+					}
+					continue
+				}
+				s.granted(binary.BigEndian.Uint32(payload))
 			}
 		case tunClose:
 			t.drop(id)
@@ -325,7 +435,7 @@ func frame(kind byte, id uint32, payload []byte) []byte {
 // the port in the session's container and pipes it.
 func (b *Bridge) openStream(ctx context.Context, t *tunnel, x store.Session, id uint32, port int, send func(websocket.MessageType, []byte) error) {
 	refuse := func() { _ = send(websocket.MessageBinary, frame(tunClose, id, nil)) }
-	s := &tstream{in: make(chan []byte, 64), done: make(chan struct{}), last: time.Now()}
+	s := newTstream()
 	t.mu.Lock()
 	listed := slices.Contains(t.ports, port)
 	_, taken := t.streams[id]
@@ -361,27 +471,42 @@ func (b *Bridge) openStream(ctx context.Context, t *tunnel, x store.Session, id 
 }
 
 func (b *Bridge) pipeStream(t *tunnel, s *tstream, id uint32, conn net.Conn, send func(websocket.MessageType, []byte) error, refuse func()) {
-	// Vicent → the session.
+	// Vicent → the session; the window opens again as the session reads.
 	go func() {
+		written := 0
 		for {
-			select {
-			case p := <-s.in:
-				t.touch(s)
-				if _, err := conn.Write(p); err != nil {
+			p, ok := s.pop()
+			if !ok {
+				return
+			}
+			t.touch(s)
+			if _, err := conn.Write(p); err != nil {
+				conn.Close()
+				return
+			}
+			if written += len(p); written >= TunnelWindow/2 {
+				s.grant(written)
+				g := make([]byte, 4)
+				binary.BigEndian.PutUint32(g, uint32(written))
+				written = 0
+				if send(websocket.MessageBinary, frame(tunWindow, id, g)) != nil {
 					conn.Close()
 					return
 				}
-			case <-s.done:
-				return
 			}
 		}
 	}()
-	// The session → Vicent.
+	// The session → Vicent, within what Vicent granted.
 	buf := make([]byte, tunChunk)
 	for {
-		n, err := conn.Read(buf)
+		c, ok := s.waitCredit()
+		if !ok {
+			break
+		}
+		n, err := conn.Read(buf[:min(c, tunChunk)])
 		if n > 0 {
 			t.touch(s)
+			s.spend(n)
 			if send(websocket.MessageBinary, frame(tunData, id, buf[:n])) != nil {
 				break
 			}

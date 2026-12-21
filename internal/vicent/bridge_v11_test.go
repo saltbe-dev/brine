@@ -4,11 +4,15 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"math/rand/v2"
 	"net"
 	"slices"
 	"strings"
@@ -227,4 +231,145 @@ func TestBridgeNoServerStillOpens(t *testing.T) {
 	}
 	h.b.StopTunnel(o.Project)
 	_ = io.EOF
+}
+
+// serve stands for a port in a session's container that runs f on each
+// connection.
+func serve(t *testing.T, f func(net.Conn)) string {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go func() { defer c.Close(); f(c) }()
+		}
+	}()
+	return l.Addr().String()
+}
+
+// slowRead reads n bytes (or to the end) 16 KiB at a time, resting after
+// each read, and says how many and their sha256.
+func slowRead(r io.Reader, n int) (int, string) {
+	h, buf, got := sha256.New(), make([]byte, 16<<10), 0
+	for got < n {
+		k, err := r.Read(buf[:min(len(buf), n-got)])
+		h.Write(buf[:k])
+		got += k
+		if err != nil {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	return got, hex.EncodeToString(h.Sum(nil))
+}
+
+// A slow reader at either end slows its sender instead of losing the
+// stream, and the other streams keep going meanwhile.
+func TestTunnelSlowReader(t *testing.T) {
+	const size = 50 << 20
+	data := make([]byte, size)
+	rng := rand.New(rand.NewPCG(1, 2))
+	for i := 0; i+8 <= size; i += 8 {
+		binary.LittleEndian.PutUint64(data[i:], rng.Uint64())
+	}
+	sum := sha256.Sum256(data)
+	want := hex.EncodeToString(sum[:])
+
+	ctx := context.Background()
+	h := newBridgeHarness(t)
+	h.session("web")
+	sink := serve(t, func(c net.Conn) { // reads slowly, then says what it got
+		n, s := slowRead(c, size)
+		fmt.Fprintf(c, "%d %s\n", n, s)
+	})
+	source := serve(t, func(c net.Conn) { _, _ = c.Write(data) }) // as fast as it can
+	w := &portWorld{
+		listen: map[string][]int{"web": {8000, 8100, 8200}},
+		addr:   map[string]string{"web:8000": echoServer(t, "api"), "web:8100": sink, "web:8200": source},
+	}
+	h.b.Tunnels, h.b.TunnelEvery = w.hooks(), 50*time.Millisecond
+	o, err := h.b.Open(ctx, OpenRequest{Session: "web", Port: 5173, Paths: []string{"/"}, Settings: "no"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.b.StopTunnel(o.Project)
+	eventually(t, "the tunnel", func() bool { ps, up := h.v.TunnelPorts(o.Project); return up && len(ps) == 3 })
+
+	up, err := h.v.Stream(o.Project, 8100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	down, err := h.v.Stream(o.Project, 8200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	echo, err := h.v.Stream(o.Project, 8000)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var wg sync.WaitGroup
+	var upReply string
+	var upErr error
+	wg.Add(2)
+	go func() { // 50 MB up, to a slow reader in the session
+		defer wg.Done()
+		if _, upErr = up.Write(data); upErr != nil {
+			return
+		}
+		upReply, upErr = bufio.NewReader(up).ReadString('\n')
+	}()
+	var downN int
+	var downSum string
+	go func() { // 50 MB down, read slowly in Vicent
+		defer wg.Done()
+		downN, downSum = slowRead(down, size+1)
+	}()
+	finished := make(chan struct{})
+	go func() { wg.Wait(); close(finished) }()
+
+	// Meanwhile, another stream answers in good time.
+	er := bufio.NewReader(echo)
+	var worst time.Duration
+	trips := 0
+	start := time.Now()
+	for done := false; !done; {
+		select {
+		case <-finished:
+			done = true
+		case <-time.After(100 * time.Millisecond):
+		}
+		t0 := time.Now()
+		fmt.Fprintf(echo, "ping %d\n", trips)
+		line, err := er.ReadString('\n')
+		if err != nil || line != fmt.Sprintf("api:ping %d\n", trips) {
+			t.Fatalf("echo %d: %q %v", trips, line, err)
+		}
+		worst = max(worst, time.Since(t0))
+		trips++
+		if time.Since(start) > 2*time.Minute {
+			t.Fatal("the transfers never ended")
+		}
+	}
+	t.Logf("%d round trips during %v, the slowest %v", trips, time.Since(start), worst)
+
+	if upErr != nil || upReply != fmt.Sprintf("%d %s\n", size, want) {
+		t.Fatalf("up: %q %v (closed %v, overrun %v)", upReply, upErr, up.Closed(), up.Overrun())
+	}
+	if downN != size || downSum != want {
+		t.Fatalf("down: %d bytes, sum ok %v", downN, downSum == want)
+	}
+	if up.Overrun() || down.Overrun() || echo.Overrun() {
+		t.Fatal("Brine sent beyond the window")
+	}
+	if trips < 10 || worst > time.Second {
+		t.Fatalf("the other stream was held up: %d trips, slowest %v", trips, worst)
+	}
 }

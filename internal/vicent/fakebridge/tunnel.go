@@ -32,6 +32,10 @@ func zipNames(b []byte) []string {
 	return out
 }
 
+// Window is what each side may send on a new stream before the other
+// grants more (frame 4).
+const Window = 256 << 10
+
 // tunnel is Vicent's end of a project's tunnel: instead of listening on
 // the ports, a test opens streams by hand (Stream).
 type tunnel struct {
@@ -40,9 +44,35 @@ type tunnel struct {
 	mu    sync.Mutex
 	ports []int
 	next  uint32
-	conns map[uint32]*io.PipeWriter
+	conns map[uint32]*fstream
 	shut  map[uint32]bool
 	wmu   sync.Mutex
+}
+
+// fstream is one stream's flow, as Vicent keeps it: what came from Brine
+// and was not read yet, and the windows.
+type fstream struct {
+	mu      sync.Mutex
+	cond    *sync.Cond
+	buf     bytes.Buffer
+	closed  bool
+	room    int  // what Brine may still send
+	credit  int  // what Vicent may still send
+	read    int  // read since the last grant
+	overrun bool // Brine sent beyond the window
+}
+
+func newFstream() *fstream {
+	f := &fstream{room: Window, credit: Window}
+	f.cond = sync.NewCond(&f.mu)
+	return f
+}
+
+func (f *fstream) end() {
+	f.mu.Lock()
+	f.closed = true
+	f.mu.Unlock()
+	f.cond.Broadcast()
 }
 
 func (s *Server) tunnel(w http.ResponseWriter, r *http.Request) {
@@ -57,7 +87,8 @@ func (s *Server) tunnel(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
-	t := &tunnel{ws: ws, ctx: r.Context(), conns: map[uint32]*io.PipeWriter{}, shut: map[uint32]bool{}}
+	ws.SetReadLimit(32<<10 + 64) // as Vicent: a full data frame fits
+	t := &tunnel{ws: ws, ctx: r.Context(), conns: map[uint32]*fstream{}, shut: map[uint32]bool{}}
 	s.mu.Lock()
 	p.tun = t
 	s.mu.Unlock()
@@ -67,7 +98,7 @@ func (s *Server) tunnel(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			t.mu.Lock()
 			for _, c := range t.conns {
-				c.Close()
+				c.end()
 			}
 			t.mu.Unlock()
 			s.mu.Lock()
@@ -102,10 +133,27 @@ func (s *Server) tunnel(w http.ResponseWriter, r *http.Request) {
 		if c == nil {
 			continue
 		}
-		if msg[0] == 2 {
-			_, _ = c.Write(msg[5:])
-		} else if msg[0] == 3 {
-			c.Close()
+		// Never waits on a stream.
+		switch msg[0] {
+		case 2:
+			c.mu.Lock()
+			if len(msg)-5 > c.room {
+				c.overrun, c.closed = true, true
+			} else {
+				c.room -= len(msg) - 5
+				c.buf.Write(msg[5:])
+			}
+			c.mu.Unlock()
+			c.cond.Broadcast()
+		case 3:
+			c.end()
+		case 4:
+			if len(msg) == 9 {
+				c.mu.Lock()
+				c.credit += int(binary.BigEndian.Uint32(msg[5:]))
+				c.mu.Unlock()
+				c.cond.Broadcast()
+			}
 		}
 	}
 }
@@ -133,7 +181,7 @@ func (s *Server) TunnelPorts(id string) ([]int, bool) {
 type Stream struct {
 	t  *tunnel
 	id uint32
-	r  *io.PipeReader
+	f  *fstream
 }
 
 func (t *tunnel) send(b []byte) error {
@@ -156,11 +204,11 @@ func (s *Server) Stream(id string, port int) (*Stream, error) {
 	if t == nil {
 		return nil, errors.New("no tunnel")
 	}
-	r, w := io.Pipe()
+	fs := newFstream()
 	t.mu.Lock()
 	t.next++
 	sid := t.next
-	t.conns[sid] = w
+	t.conns[sid] = fs
 	t.mu.Unlock()
 	f := make([]byte, 7)
 	f[0] = 1
@@ -169,18 +217,73 @@ func (s *Server) Stream(id string, port int) (*Stream, error) {
 	if err := t.send(f); err != nil {
 		return nil, err
 	}
-	return &Stream{t: t, id: sid, r: r}, nil
+	return &Stream{t: t, id: sid, f: fs}, nil
 }
 
+// Write sends b in data frames of at most 32 KiB, waiting for Brine's
+// window.
 func (st *Stream) Write(b []byte) (int, error) {
-	f := make([]byte, 5+len(b))
-	f[0] = 2
-	binary.BigEndian.PutUint32(f[1:5], st.id)
-	copy(f[5:], b)
-	return len(b), st.t.send(f)
+	done := 0
+	for len(b) > 0 {
+		st.f.mu.Lock()
+		for st.f.credit == 0 && !st.f.closed {
+			st.f.cond.Wait()
+		}
+		if st.f.closed {
+			st.f.mu.Unlock()
+			return done, io.ErrClosedPipe
+		}
+		k := min(st.f.credit, 32<<10, len(b))
+		st.f.credit -= k
+		st.f.mu.Unlock()
+		f := make([]byte, 5+k)
+		f[0] = 2
+		binary.BigEndian.PutUint32(f[1:5], st.id)
+		copy(f[5:], b[:k])
+		if err := st.t.send(f); err != nil {
+			return done, err
+		}
+		done += k
+		b = b[k:]
+	}
+	return done, nil
 }
 
-func (st *Stream) Read(b []byte) (int, error) { return st.r.Read(b) }
+// Read reads what Brine sent, and grants Brine more as it goes.
+func (st *Stream) Read(b []byte) (int, error) {
+	f := st.f
+	f.mu.Lock()
+	for f.buf.Len() == 0 && !f.closed {
+		f.cond.Wait()
+	}
+	if f.buf.Len() == 0 {
+		f.mu.Unlock()
+		return 0, io.EOF
+	}
+	n, _ := f.buf.Read(b)
+	f.read += n
+	g := 0
+	if f.read >= Window/2 && !f.closed {
+		g, f.read = f.read, 0
+		f.room += g
+	}
+	f.mu.Unlock()
+	if g > 0 {
+		w := make([]byte, 9)
+		w[0] = 4
+		binary.BigEndian.PutUint32(w[1:5], st.id)
+		binary.BigEndian.PutUint32(w[5:], uint32(g))
+		_ = st.t.send(w)
+	}
+	return n, nil
+}
+
+// Overrun reports whether Brine sent beyond the window.
+func (st *Stream) Overrun() bool {
+	st.f.mu.Lock()
+	defer st.f.mu.Unlock()
+	return st.f.overrun
+}
 
 // Closed reports whether Brine closed the stream.
 func (st *Stream) Closed() bool {

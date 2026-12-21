@@ -351,7 +351,7 @@ type OpenRequest struct {
 	// WithoutSettings opens without the app's settings when the person was
 	// not asked yet, and leaves the question for them (by conversation).
 	WithoutSettings bool
-	By           string
+	By              string
 }
 
 // Opened is a copy open in Vicent.
