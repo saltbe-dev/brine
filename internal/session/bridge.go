@@ -89,7 +89,7 @@ const envKeep = `(^|/)\.env\.(example|sample|template|dist|defaults)$`
 const snapshotScript = `set -e
 cd "$1"
 ` + bridgeGit + `
-if [ -f "$gd/index" ]; then cp "$gd/index" "$t/index"; fi
+if [ -f "$gd/index" ]; then cp -p "$gd/index" "$t/index"; fi # -p: its time, for git to see racily clean files
 export GIT_INDEX_FILE="$t/index"
 g add -A
 g ls-files -z -- ` + envFiles + ` | { grep -zvE '` + envKeep + `' || true; } > "$t/env"
@@ -219,7 +219,7 @@ g diff --no-ext-diff --name-only --no-renames --diff-filter=A -z "$base" "$their
   ':(glob)vicent.json' ':(glob)**/vicent.json' ':(glob).vicent/**' ':(glob)**/.vicent/**' ` + envFiles + ` > "$t/own"
 GIT_INDEX_FILE="$t/theirs" g update-index -z --force-remove --stdin < "$t/own"
 theirs_tree=$(GIT_INDEX_FILE="$t/theirs" g write-tree)
-if [ -f "$gd/index" ]; then cp "$gd/index" "$t/ours"; fi
+if [ -f "$gd/index" ]; then cp -p "$gd/index" "$t/ours"; fi
 GIT_INDEX_FILE="$t/ours" g add -A
 ours=$(GIT_INDEX_FILE="$t/ours" g write-tree)
 set +e
