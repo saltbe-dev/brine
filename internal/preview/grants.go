@@ -70,7 +70,7 @@ type grant struct {
 	deviceID string
 	host     string // UI host name (no port)
 	uiOrigin string // where the UI runs
-	ancestor string // the only origin that may frame it: the UI's, or an app's interface
+	ancestor string // the origin that frames it: the UI's, or an app's interface
 	secure   bool
 	last     time.Time
 }

@@ -112,8 +112,10 @@ func framesHandler() http.Handler {
 		_, _ = io.WriteString(w, "<!doctype html><title>frame</title><p>project frame</p>")
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The browser checks every page around a frame: the interface, and
+		// Brine around it.
 		if ui := r.Header.Get("X-Vicent-UI-Origin"); ui != "" {
-			w.Header().Set("Content-Security-Policy", "frame-ancestors "+ui)
+			w.Header().Set("Content-Security-Policy", "frame-ancestors "+ui+" "+r.Header.Get("X-Vicent-Parent-Origin"))
 		}
 		mux.ServeHTTP(w, r)
 	})

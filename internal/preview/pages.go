@@ -199,10 +199,23 @@ func (g *grant) frameOrigin() string {
 	return g.ancestor
 }
 
+// ancestors is frame-ancestors for it. The browser checks every page around
+// a frame, not only its parent: an app's frames sit in its interface, which
+// sits in Brine, so both are listed. Messages still go to the parent alone.
+func (g *grant) ancestors() string {
+	if g == nil {
+		return ""
+	}
+	if g.uiOrigin != "" && g.uiOrigin != g.ancestor {
+		return g.ancestor + " " + g.uiOrigin
+	}
+	return g.ancestor
+}
+
 // page renders the state page and its Content-Security-Policy.
 func (s *Service) page(r *http.Request, g *grant, e *Error) (string, string) {
 	n := nonce()
-	parent, ancestors := g.frameOrigin(), g.frameOrigin()
+	parent, ancestors := g.frameOrigin(), g.ancestors()
 	if g == nil {
 		// Nobody known asks: say only the state (no ports, no port number),
 		// to the UI of this address alone.

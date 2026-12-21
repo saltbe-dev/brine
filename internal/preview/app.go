@@ -166,7 +166,9 @@ func (s *Service) appGrants(g grant) (ui, frames grant) {
 // origin) cannot reach it, not even with a navigation or an image. The one
 // way in from elsewhere is Brine's frame opening /__brine/enter, which needs
 // a one-time token, is answered before this check and moves on from the
-// interface's own origin. A request without Sec-Fetch-Site is refused too.
+// interface's own origin. A request without Sec-Fetch-Site is refused too,
+// where browsers send it (HTTPS, loopback); on plain HTTP elsewhere, where
+// they do not, Origin decides (see below).
 // WebSockets must also carry the interface's own Origin; a browser that sends
 // no Sec-Fetch-Site on the handshake is judged by that Origin alone.
 //
@@ -176,14 +178,22 @@ func (s *Service) appGrants(g grant) (ui, frames grant) {
 // carries none. Another host altogether never.
 func (s *Service) appCrossSite(r *http.Request, frames bool) bool {
 	if !frames {
-		site := r.Header.Get("Sec-Fetch-Site")
+		site, o := r.Header.Get("Sec-Fetch-Site"), r.Header.Get("Origin")
 		if isUpgrade(r) {
-			return r.Header.Get("Origin") != originOf(r) || (site != "" && site != "same-origin")
+			return o != originOf(r) || (site != "" && site != "same-origin")
+		}
+		if site == "" && !secureContext(r) {
+			// Plain HTTP on the local network: browsers send no fetch
+			// metadata there, so Origin decides. Reads without one or with
+			// the interface's own; changes only with its own.
+			if r.Method == http.MethodGet || r.Method == http.MethodHead {
+				return o != "" && o != originOf(r)
+			}
+			return o != originOf(r)
 		}
 		if site != "same-origin" {
 			return true
 		}
-		o := r.Header.Get("Origin")
 		return o != "" && o != originOf(r)
 	}
 	if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
@@ -245,7 +255,7 @@ func stripAppHeaders(h http.Header, prefix string) {
 	}
 }
 
-// appModify: the app's answer may be framed by its ancestor only.
+// appModify: the app's answer may be framed by its ancestors only.
 func (s *Service) appModify(resp *http.Response, tg *target) error {
 	h := resp.Header
 	if loc := h.Get("Location"); loc != "" {
@@ -257,8 +267,25 @@ func (s *Service) appModify(resp *http.Response, tg *target) error {
 	}
 	stripAppHeaders(h, s.app().HeaderPrefix)
 	h.Del("X-Frame-Options") // superseded by frame-ancestors below
-	h.Add("Content-Security-Policy", "frame-ancestors "+tg.g.ancestor)
+	h.Add("Content-Security-Policy", "frame-ancestors "+tg.g.ancestors())
 	return nil
+}
+
+// secureContext: where browsers send fetch metadata, HTTPS or a loopback
+// host. Elsewhere (http://192.168.x.x) they send none.
+func secureContext(r *http.Request) bool {
+	if r.TLS != nil {
+		return true
+	}
+	host, _, err := net.SplitHostPort(r.Host)
+	if err != nil {
+		host = r.Host
+	}
+	if strings.EqualFold(host, "localhost") || strings.HasSuffix(strings.ToLower(host), ".localhost") {
+		return true
+	}
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	return ip != nil && ip.IsLoopback()
 }
 
 // isUpgrade: a WebSocket handshake (or another protocol upgrade).

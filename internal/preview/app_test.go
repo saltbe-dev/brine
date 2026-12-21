@@ -6,11 +6,13 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"os/exec"
@@ -285,9 +287,14 @@ func TestAppFrameAncestorsAndOrigins(t *testing.T) {
 			t.Errorf("interface CSP %q", csp)
 		}
 	}
+	// The frames sit in the interface, which sits in Brine: the browser
+	// checks both, so both are named (by the proxy, and by Vicent).
 	resp, _ = get(t, c, ah.frames+"/")
+	if csps := resp.Header.Values("Content-Security-Policy"); len(csps) != 2 {
+		t.Errorf("frames CSP %q", csps)
+	}
 	for _, csp := range resp.Header.Values("Content-Security-Policy") {
-		if csp != "frame-ancestors "+ah.ui {
+		if csp != "frame-ancestors "+ah.ui+" http://127.0.0.1:7433" {
 			t.Errorf("frames CSP %q", csp)
 		}
 	}
@@ -565,8 +572,75 @@ func TestAppWakeFailureShowsState(t *testing.T) {
 	if !strings.Contains(body, `"parent":"http://127.0.0.1:7433"`) {
 		t.Fatalf("the state page does not tell the UI: %q", body)
 	}
+	// Brine's own page on the frames port: framed by both, told to its parent.
+	resp, body = get(t, c, ah.frames+"/", "Sec-Fetch-Dest", "iframe")
+	if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(body, `"parent":"`+ah.ui+`"`) {
+		t.Fatalf("frames state page: %d %q", resp.StatusCode, body)
+	}
+	if csp := resp.Header.Get("Content-Security-Policy"); !strings.HasSuffix(csp, "frame-ancestors "+ah.ui+" http://127.0.0.1:7433") {
+		t.Errorf("frames state page CSP %q", csp)
+	}
 	ah.wakeErr.Store(nil)
 	if code, _ := ah.echo(c, ah.ui); code != 200 {
 		t.Fatalf("after waking: %d", code)
+	}
+}
+
+// Browsers send Sec-Fetch-Site over HTTPS and on loopback only. There its
+// absence is refused; on plain HTTP in the local network Origin decides.
+func TestAppInterfaceRuleByContext(t *testing.T) {
+	ah := newAppHarness(t)
+	type tc struct {
+		host, method, origin, site string
+		ws, tls                    bool
+		refused                    bool
+	}
+	lan, lo := "192.168.1.20:7436", "127.0.0.1:7436"
+	own := func(h string, tls bool) string {
+		if tls {
+			return "https://" + h
+		}
+		return "http://" + h
+	}
+	for _, c := range []tc{
+		// Plain HTTP on the local network: no fetch metadata.
+		{host: lan, method: "GET", refused: false},
+		{host: lan, method: "HEAD", origin: own(lan, false), refused: false},
+		{host: lan, method: "GET", origin: "http://192.168.1.20:7437", refused: true},
+		{host: lan, method: "POST", origin: own(lan, false), refused: false},
+		{host: lan, method: "POST", refused: true},
+		{host: lan, method: "POST", origin: "http://192.168.1.20:7437", refused: true},
+		{host: lan, method: "GET", ws: true, origin: own(lan, false), refused: false},
+		{host: lan, method: "GET", ws: true, refused: true},
+		{host: lan, method: "GET", ws: true, origin: "http://192.168.1.20:7437", refused: true},
+		// When a browser does send it there, it still counts.
+		{host: lan, method: "GET", site: "same-site", refused: true},
+		// Loopback and HTTPS: the header is required.
+		{host: lo, method: "GET", refused: true},
+		{host: lo, method: "GET", site: "same-origin", refused: false},
+		{host: "localhost:7436", method: "GET", refused: true},
+		{host: lan, tls: true, method: "GET", refused: true},
+		{host: lan, tls: true, method: "GET", origin: own(lan, true), refused: true},
+		{host: lan, tls: true, method: "GET", site: "same-origin", refused: false},
+		{host: lan, tls: true, method: "POST", site: "same-origin", origin: own(lan, true), refused: false},
+	} {
+		r := httptest.NewRequest(c.method, "http://"+c.host+"/x", nil)
+		r.Host = c.host
+		if c.tls {
+			r.TLS = &tls.ConnectionState{}
+		}
+		if c.origin != "" {
+			r.Header.Set("Origin", c.origin)
+		}
+		if c.site != "" {
+			r.Header.Set("Sec-Fetch-Site", c.site)
+		}
+		if c.ws {
+			r.Header.Set("Connection", "Upgrade")
+			r.Header.Set("Upgrade", "websocket")
+		}
+		if got := ah.s.appCrossSite(r, false); got != c.refused {
+			t.Errorf("%+v: refused=%v", c, got)
+		}
 	}
 }
