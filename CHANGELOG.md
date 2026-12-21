@@ -3,7 +3,7 @@
 Brine's notable changes. Versions are tagged when a release is made; until then the next
 version is listed as unreleased.
 
-## Unreleased
+## 0.8.0 (2026-12-21)
 
 - **Open in Vicent.** A session's preview has **Open in Vicent**: the site's screens open in
   Vicent's canvas on a copy of the session's code (uncommitted work included; ignored and
@@ -17,7 +17,8 @@ version is listed as unreleased.
   by Vicent and never in Brine's logs), and shows a still of the page while it gets ready.
   Brine's agent and MCP clients get tools for the same, so "send the login screen to Vicent
   and make it more modern" works by conversation; bringing changes back always stops at your
-  review. Not for view-only devices.
+  review. Not for view-only devices. Vicent is still in private preview, so for now its parts
+  of this release reach only the accounts that can install it.
 - **Brine's chat works through every connected account.** With Codex, Brine answered but could
   not do anything: Codex refused each of Brine's tools ("MCP tool call requires approval, but
   approval policy is never"). Now it uses them as Claude Code does, under the same autonomy
