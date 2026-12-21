@@ -125,25 +125,13 @@ func parseDotenv(s string) map[string]string {
 	return out
 }
 
-// stillScript: $1 port, $2 path, $3 width, $4 height. A picture of the page
-// as the session's own server shows it, with the image's headless Chrome
-// (no sandbox: the container is the sandbox, as for brine-browser-mcp).
-const stillScript = `c=/opt/chrome-headless-shell/chrome
-[ -x "$c" ] || exit 5
-d=$(mktemp -d) || exit 1
-trap 'rm -rf "$d"' EXIT
-cd "$d" || exit 1
-timeout 40 "$c" --headless --no-sandbox --disable-gpu --hide-scrollbars --mute-audio --no-first-run \
-  --user-data-dir="$d/profile" --window-size="$3,$4" --virtual-time-budget=8000 \
-  --screenshot="$d/shot.png" "http://127.0.0.1:$1$2" >/dev/null 2>&1
-[ -s "$d/shot.png" ] || exit 6
-head -c 8388608 "$d/shot.png"
-`
-
-// stillJS takes the picture with the person's own cookies for the page:
-// node drives the image's headless Chrome over its pipe (no port opens).
-// The cookies ("a=b; c=d", as the preview sent them to this server) come on
-// stdin, never in argv, a file or a log. argv: brine-still port path w h.
+// stillJS takes every picture: node drives the image's headless Chrome
+// over its pipe (no port opens; no sandbox: the container is the sandbox,
+// as for brine-browser-mcp). The person's cookies ("a=b; c=d", as the
+// preview sent them to this server; empty for none) come on stdin, never in
+// argv, a file or a log. argv: brine-still port path w h. Exit 7: the page
+// is broken (it did not load, answered 5xx, or shows a dev server's error
+// overlay), so it gets no picture.
 const stillJS = `const {spawn}=require('child_process'),fs=require('fs'),os=require('os'),path=require('path');
 const [,,port,page,w,h]=process.argv;
 let jar='';process.stdin.on('data',d=>jar+=d).on('end',()=>run().catch(()=>process.exit(6)));
@@ -157,21 +145,36 @@ async function run(){
   const out=chrome.stdio[3],inp=chrome.stdio[4];let id=0,buf='';const waits={};let loaded=null;
   const send=(method,params,sessionId)=>new Promise((ok,bad)=>{const i=++id;waits[i]=m=>m.error?bad(m.error):ok(m.result);out.write(JSON.stringify({id:i,method,params:params||{},sessionId})+'\0')});
   inp.on('data',d=>{buf+=d;let k;while((k=buf.indexOf('\0'))>=0){const m=JSON.parse(buf.slice(0,k));buf=buf.slice(k+1);
-    if(m.id&&waits[m.id]){waits[m.id](m);delete waits[m.id]}else if(m.method==='Page.loadEventFired'&&loaded)loaded()}});
-  const {targetId}=await send('Target.createTarget',{url:'about:blank'});
+    if(m.id&&waits[m.id]){waits[m.id](m);delete waits[m.id]}else if(m.method==='Page.loadEventFired'&&loaded)loaded();
+    else if(m.method==='Network.responseReceived'&&m.params.type==='Document'&&m.params.frameId===targetId)status=m.params.response.status}});
+  let status=0,targetId;
+  ({targetId}=await send('Target.createTarget',{url:'about:blank'}));
   const {sessionId:s}=await send('Target.attachToTarget',{targetId,flatten:true});
   const url='http://localhost:'+port;
   const cookies=jar.split(';').map(c=>c.trim()).filter(Boolean).map(c=>{const i=c.indexOf('=');return {name:i<0?c:c.slice(0,i),value:i<0?'':c.slice(i+1),url}}).filter(c=>c.name);
   if(cookies.length)await send('Network.setCookies',{cookies},s);
   jar='';
   await send('Emulation.setDeviceMetricsOverride',{width:+w,height:+h,deviceScaleFactor:1,mobile:+w<600},s);
-  await send('Page.enable',{},s);
+  await send('Page.enable',{},s);await send('Network.enable',{},s);
   const load=new Promise(r=>{loaded=r;setTimeout(r,15000)});
-  await send('Page.navigate',{url:url+page},s);
+  const nav=await send('Page.navigate',{url:url+page},s);
+  if(nav.errorText)done(7);
   await load;await new Promise(r=>setTimeout(r,1500));
+  if(status>=500)done(7);
+  const {result}=await send('Runtime.evaluate',{expression:overlay,returnByValue:true},s);
+  if(result&&result.value)done(7);
   const {data}=await send('Page.captureScreenshot',{format:'png'},s);
   process.stdout.write(Buffer.from(data,'base64'),()=>done(0));
-}`
+}
+const overlay='('+(()=>{const q=x=>document.querySelector(x);
+  if(q('vite-error-overlay')||q('#webpack-dev-server-client-overlay'))return true;
+  for(const n of document.querySelectorAll('nextjs-portal')){const r=n.shadowRoot;
+    if(r&&r.querySelector('[data-nextjs-dialog],[data-nextjs-error-overlay],[data-nextjs-dialog-overlay]'))return true}
+  return !!q('#nuxt-error-dev,.nuxt-error-page,astro-error-overlay')})+')()';`
+
+// ErrBrokenPage: the page did not load, answered 5xx or shows a dev
+// server's error overlay; it gets no picture.
+var ErrBrokenPage = errors.New("the page is broken")
 
 // MaxStill bounds one picture.
 const MaxStill = 8 << 20
@@ -183,14 +186,16 @@ func (w Workspace) Still(ctx context.Context, port int, p string, width, height 
 	if port < 1 || port > 65535 || !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") || strings.ContainsAny(p, " \t\r\n\\'\"`$") {
 		return nil, fmt.Errorf("%w: bad page", ErrBadRequest)
 	}
-	args := []string{"brine-still", strconv.Itoa(port), p, strconv.Itoa(width), strconv.Itoa(height)}
-	argv, opts := append([]string{"sh", "-c", stillScript}, args...), env.ExecOpts{Timeout: time.Minute, MaxBytes: MaxStill + 1}
-	if cookie != "" && !strings.ContainsAny(cookie, "\r\n\x00") {
-		argv, opts.Stdin = append([]string{"node", "-e", stillJS}, args...), strings.NewReader(cookie)
+	if strings.ContainsAny(cookie, "\r\n\x00") {
+		cookie = ""
 	}
-	r, err := w.Exec(ctx, argv, opts)
+	argv := []string{"node", "-e", stillJS, "brine-still", strconv.Itoa(port), p, strconv.Itoa(width), strconv.Itoa(height)}
+	r, err := w.Exec(ctx, argv, env.ExecOpts{Timeout: time.Minute, MaxBytes: MaxStill + 1, Stdin: strings.NewReader(cookie)})
 	if err != nil {
 		return nil, err
+	}
+	if r.Code == 7 {
+		return nil, ErrBrokenPage
 	}
 	if r.Code != 0 || r.Truncated || !bytes.HasPrefix(r.Stdout, []byte("\x89PNG\r\n\x1a\n")) {
 		return nil, errors.New("no picture of the page")

@@ -493,6 +493,7 @@ func (b *Bridge) Open(ctx context.Context, r OpenRequest) (o Opened, err error) 
 	// opens first and they follow, frame by frame (fillStills).
 	var extra []extraPart
 	var pending chan []shot
+	sent := map[string]bool{}
 	if o.Server {
 		b.step(x.ID, "open", "stills", nil)
 		pending = make(chan []shot, 1)
@@ -507,6 +508,9 @@ func (b *Bridge) Open(ctx context.Context, r OpenRequest) (o Opened, err error) 
 			if z, n := zipStills(sh); n > 0 {
 				extra = append(extra, extraPart{"stills", "application/zip", z})
 				o.Stills = n
+			}
+			for _, s := range sh {
+				sent[s.path] = true
 			}
 			pending = nil
 		case <-time.After(stillWait):
@@ -530,13 +534,14 @@ func (b *Bridge) Open(ctx context.Context, r OpenRequest) (o Opened, err error) 
 		return o, err
 	}
 	b.dropReview(got.ID, "replaced")
+	// Before the tunnel, whose ticks would fill the frames on their own.
+	b.fillStills(l, &stillOpen{pre: pending, sent: sent})
 	b.step(x.ID, "open", "tunnel", nil)
 	b.startTunnel(l)
 	// The site's API calls go through it: a moment for it, then on anyway.
 	if b.Tunnels.Dial != nil {
 		b.waitTunnel(ctx, got.ID, tunnelWait)
 	}
-	b.fillStills(l, pending)
 	o.Project, o.Path, o.Missing, o.Session, o.Settings = got.ID, "/p/"+got.ID, snap.Missing, x.Name, answer
 	return o, nil
 }

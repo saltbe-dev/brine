@@ -3,6 +3,7 @@ package session_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"image/png"
 	"net"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/LucasUltremare/brine/internal/env"
 	"github.com/LucasUltremare/brine/internal/execx"
+	"github.com/LucasUltremare/brine/internal/session"
 	"github.com/LucasUltremare/brine/internal/session/bridgetest"
 )
 
@@ -75,5 +77,51 @@ func TestStillWithCookies(t *testing.T) {
 		if strings.Contains(strings.Join(a, " "), "lu-123") {
 			t.Fatal("a cookie in argv")
 		}
+	}
+}
+
+// A broken page (a dev server's error overlay, a 5xx, nothing listening)
+// gets no picture; a good one does, with no cookies at all.
+func TestStillOfBrokenPage(t *testing.T) {
+	if _, err := os.Stat("/opt/chrome-headless-shell/chrome"); err != nil {
+		t.Skip("no headless Chrome here")
+	}
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("no node here")
+	}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/vite":
+			fmt.Fprint(w, `<html><body>app<script>customElements.define('vite-error-overlay',class extends HTMLElement{});document.body.appendChild(document.createElement('vite-error-overlay'))</script></body></html>`)
+		case "/next":
+			fmt.Fprint(w, `<html><body><nextjs-portal></nextjs-portal><script>document.querySelector('nextjs-portal').attachShadow({mode:'open'}).innerHTML='<div data-nextjs-dialog>x</div>'</script></body></html>`)
+		case "/next-badge":
+			fmt.Fprint(w, `<html><body>ok<nextjs-portal></nextjs-portal><script>document.querySelector('nextjs-portal').attachShadow({mode:'open'}).innerHTML='<button>1 issue</button>'</script></body></html>`)
+		case "/500":
+			w.WriteHeader(500)
+			fmt.Fprint(w, "Internal Server Error")
+		default:
+			fmt.Fprint(w, `<html><body>fine</body></html>`)
+		}
+	})}
+	go srv.Serve(l)
+	t.Cleanup(func() { srv.Close() })
+	port := l.Addr().(*net.TCPAddr).Port
+	ws := bridgetest.Local(t, t.TempDir(), &bridgetest.Ran{})
+	for p, broken := range map[string]bool{"/vite": true, "/next": true, "/500": true, "/next-badge": false, "/": false} {
+		_, err := ws.Still(context.Background(), port, p, 640, 480, "")
+		if broken != errors.Is(err, session.ErrBrokenPage) || (!broken && err != nil) {
+			t.Errorf("%s: %v", p, err)
+		}
+	}
+	l2, _ := net.Listen("tcp", "127.0.0.1:0")
+	gone := l2.Addr().(*net.TCPAddr).Port
+	l2.Close()
+	if _, err := ws.Still(context.Background(), gone, "/", 640, 480, ""); !errors.Is(err, session.ErrBrokenPage) {
+		t.Errorf("nothing listening: %v", err)
 	}
 }

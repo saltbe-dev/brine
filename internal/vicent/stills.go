@@ -9,9 +9,9 @@ import (
 
 // Pictures of the screens after the copy opened (contract: GET
 // /api/brine/projects/{id} frames say "still"; PUT …/frames/{fid}/still,
-// image/png, 204). While a project is linked, Brine fills in the frames
-// that have none: each path once per link, never again after a failure,
-// and not at all for an older Vicent (404).
+// image/png, 204). Each open sends every frame a fresh picture once; while
+// a project is linked, Brine fills in the frames that have none, each path
+// once, never again after a failure, and not for an older Vicent (404).
 
 var errOldStills = errors.New("this Vicent takes no pictures")
 
@@ -44,15 +44,24 @@ type stillState struct {
 	old   bool            // an older Vicent: no more tries for this link
 	tried map[string]bool // paths
 	last  time.Time
+	again *stillOpen // an open came while busy: its turn next
+}
+
+// stillOpen is an opening's pictures: pre brings those taken for it (nil
+// when they went in the copy's zip), sent the paths that were in the zip.
+type stillOpen struct {
+	pre  <-chan []shot
+	sent map[string]bool
 }
 
 // stillEvery is how often a linked project's frames are looked at.
 var stillEvery = 30 * time.Second
 
-// fillStills gives pictures to the frames of l's project that have none,
-// in the background; pre, when not nil, brings those taken for the opening
-// (they are used rather than taken again).
-func (b *Bridge) fillStills(l Link, pre <-chan []shot) {
+// fillStills gives pictures to the frames of l's project, in the
+// background. After an open (o not nil) every frame gets a fresh one once,
+// over an old still too, the opening's own first; otherwise only the
+// frames that have none, each path once. A broken page gets none.
+func (b *Bridge) fillStills(l Link, o *stillOpen) {
 	b.stillMu.Lock()
 	if b.stills == nil {
 		b.stills = map[string]*stillState{}
@@ -62,73 +71,98 @@ func (b *Bridge) fillStills(l Link, pre <-chan []shot) {
 		st = &stillState{tried: map[string]bool{}}
 		b.stills[l.ID] = st
 	}
-	if st.busy || st.old || (pre == nil && time.Since(st.last) < stillEvery) {
+	if st.busy {
+		if o != nil {
+			st.again = o
+		}
 		b.stillMu.Unlock()
 		return
+	}
+	if st.old || (o == nil && time.Since(st.last) < stillEvery) {
+		b.stillMu.Unlock()
+		return
+	}
+	if o != nil {
+		st.tried = map[string]bool{}
 	}
 	st.busy, st.last = true, time.Now()
 	b.stillMu.Unlock()
 	go func() {
-		defer func() {
+		for {
+			b.stillPass(l, st, o)
 			b.stillMu.Lock()
-			st.busy = false
-			b.stillMu.Unlock()
-		}()
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-		defer cancel()
-		ready := map[string][]byte{}
-		if pre != nil {
-			select {
-			case shots := <-pre:
-				for _, s := range shots {
-					if !s.phone {
-						ready[s.path] = s.png
-					}
-				}
-			case <-ctx.Done():
-				return
-			}
-		}
-		if b.M.getState() != StateReady {
-			return
-		}
-		c := b.client()
-		p, err := c.project(ctx, l.Project)
-		if err != nil {
-			return
-		}
-		var up bool
-		var ws interface {
-			Still(context.Context, int, string, int, int, string) ([]byte, error)
-		}
-		if w, err := b.Sessions.Workspace(ctx, l.Session); err == nil {
-			ws, up = w, b.ServerUp(ctx, l)
-		}
-		for _, f := range p.Frames {
-			if f.Still || !projectIDRe.MatchString(f.ID) {
-				continue
-			}
-			b.stillMu.Lock()
-			done := st.tried[f.Path]
-			b.stillMu.Unlock()
-			png := ready[f.Path]
-			if done || (png == nil && !up) {
-				continue // tried already, or no server to take it from now
-			}
-			b.stillMu.Lock()
-			st.tried[f.Path] = true
-			b.stillMu.Unlock()
-			if png == nil {
-				if png, err = ws.Still(ctx, l.DevPort, f.Path, 1280, 800, b.cookies(l.Session, l.DevPort)); err != nil {
-					continue
-				}
-			}
-			if err := c.putStill(ctx, l.Project, f.ID, png); errors.Is(err, errOldStills) {
-				b.stillMu.Lock()
-				st.old = true
+			o, st.again = st.again, nil
+			if o == nil || st.old {
+				st.busy, st.again = false, nil
 				b.stillMu.Unlock()
 				return
 			}
+			st.tried, st.last = map[string]bool{}, time.Now()
+			b.stillMu.Unlock()
 		}
 	}()
+}
+
+func (b *Bridge) stillPass(l Link, st *stillState, o *stillOpen) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	ready := map[string][]byte{}
+	if o != nil && o.pre != nil {
+		select {
+		case shots := <-o.pre:
+			for _, s := range shots {
+				if !s.phone {
+					ready[s.path] = s.png
+				}
+			}
+		case <-ctx.Done():
+			return
+		}
+	}
+	if b.M.getState() != StateReady {
+		return
+	}
+	c := b.client()
+	p, err := c.project(ctx, l.Project)
+	if err != nil {
+		return
+	}
+	var up bool
+	var ws interface {
+		Still(context.Context, int, string, int, int, string) ([]byte, error)
+	}
+	if w, err := b.Sessions.Workspace(ctx, l.Session); err == nil {
+		ws, up = w, b.ServerUp(ctx, l)
+	}
+	for _, f := range p.Frames {
+		if (o == nil && f.Still) || !projectIDRe.MatchString(f.ID) {
+			continue
+		}
+		b.stillMu.Lock()
+		done := st.tried[f.Path]
+		b.stillMu.Unlock()
+		png := ready[f.Path]
+		if done || (png == nil && !up) {
+			continue // tried already, or no server to take it from now
+		}
+		b.stillMu.Lock()
+		st.tried[f.Path] = true
+		b.stillMu.Unlock()
+		if o != nil && o.sent[f.Path] {
+			continue // fresh in the copy's zip
+		}
+		if png == nil {
+			// A broken page (session.ErrBrokenPage) gets none; an old still
+			// stays, as Vicent has no way to drop one.
+			if png, err = ws.Still(ctx, l.DevPort, f.Path, 1280, 800, b.cookies(l.Session, l.DevPort)); err != nil {
+				continue
+			}
+		}
+		if err := c.putStill(ctx, l.Project, f.ID, png); errors.Is(err, errOldStills) {
+			b.stillMu.Lock()
+			st.old = true
+			b.stillMu.Unlock()
+			return
+		}
+	}
 }

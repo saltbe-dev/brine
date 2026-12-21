@@ -36,6 +36,7 @@ type fakeSessions struct {
 	stillDelay time.Duration
 	stillIn    []string
 	stillArgv  []string
+	stillBroke map[string]bool // paths whose page is broken
 }
 
 func (f *fakeSessions) Get(_ context.Context, id string) (store.Session, error) {
@@ -72,9 +73,12 @@ func (f *fakeSessions) Workspace(ctx context.Context, id string) (session.Worksp
 			f.stills++
 			f.stillIn = append(f.stillIn, string(in))
 			f.stillArgv = append(f.stillArgv, strings.Join(argv, " "))
-			d := f.stillDelay
+			d, broke := f.stillDelay, f.stillBroke[argv[5]]
 			f.mu.Unlock()
 			time.Sleep(d)
+			if broke {
+				return execx.Result{Code: 7}, nil
+			}
 			return execx.Result{Stdout: fakebridge.PNG}, nil
 		}
 		return run(ctx, argv, o)

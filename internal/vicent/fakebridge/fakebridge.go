@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -628,4 +629,11 @@ func (s *Server) Body(name string) []byte {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.Bodies[name]
+}
+
+// Stills is a copy of StillPuts.
+func (s *Server) Stills() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.StillPuts)
 }

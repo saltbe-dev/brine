@@ -204,3 +204,48 @@ func TestSettingsAskedAgain(t *testing.T) {
 		t.Fatal("a project that is not linked")
 	}
 }
+
+// Each open sends every frame a fresh picture, over an old one too, even
+// when the opening's own were late; a broken page gets none.
+func TestPicturesFreshEachOpen(t *testing.T) {
+	ctx := context.Background()
+	defer func(a, b time.Duration) { stillWait, stillEvery = a, b }(stillWait, stillEvery)
+	stillWait, stillEvery = 200*time.Millisecond, time.Hour
+	h := newBridgeHarness(t)
+	h.session("web")
+	w := &portWorld{listen: map[string][]int{"web": {5173}}, addr: map[string]string{"web:5173": echoServer(t, "dev")}}
+	h.b.Tunnels, h.b.TunnelEvery = w.hooks(), time.Hour
+	h.ss.stillBroke = map[string]bool{"/broken": true}
+	paths := []string{"/conta", "/", "/broken"}
+	o, err := h.b.Open(ctx, OpenRequest{Session: "web", Port: 5173, Paths: paths, Settings: "no"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.b.StopTunnel(o.Project)
+	if o.Stills != 2 {
+		t.Fatalf("%d pictures in the zip", o.Stills)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if len(h.v.Stills()) != 0 { // the zip had them all; /broken has none
+		t.Fatalf("puts after the first open: %v", h.v.Stills())
+	}
+	h.ss.stillDelay = 400 * time.Millisecond // late: after stillWait
+	o2, err := h.b.Open(ctx, OpenRequest{Session: "web", Port: 5173, Paths: paths, Settings: "no", Replace: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o2.Project != o.Project || o2.Stills != 0 {
+		t.Fatalf("second open: %+v", o2)
+	}
+	want := []string{o.Project + " /conta", o.Project + " /"}
+	eventually(t, "fresh pictures over the old ones", func() bool {
+		return len(h.v.Stills()) >= 2
+	})
+	time.Sleep(500 * time.Millisecond)
+	got := h.v.Stills()
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Fatalf("puts %v, want %v", got, want)
+	}
+}
