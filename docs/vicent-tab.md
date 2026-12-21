@@ -308,8 +308,10 @@ copy's dev server starts where it can), then goes on; the copy's bar says when i
 - A broken page gets no picture, in the zip or after: one that does not load, answers 5xx,
   or shows a dev server's error overlay (`vite-error-overlay`, an open Next.js error dialog
   in `nextjs-portal`, `#webpack-dev-server-client-overlay`; Nuxt's and Astro's error pages
-  answer 5xx). An old still of that frame stays as it was: the contract has no way to drop
-  one.
+  answer 5xx). After an open, such a frame's old still is removed with
+  `DELETE /api/brine/projects/{id}/frames/{fid}/still` (204, also when it has none; 404 or
+  405 from an older Vicent is ignored). A page that failed otherwise (no server, a timeout)
+  keeps its still.
 - Pictures are taken with the person's own cookies for that preview (the ones the app's server
   already receives through Brine's preview proxy), kept in memory for 24 h and handed to the
   browser in the session's container on its standard input: never in a log, a command line,

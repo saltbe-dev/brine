@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"github.com/LucasUltremare/brine/internal/session"
 )
 
 // Pictures of the screens after the copy opened (contract: GET
@@ -28,6 +30,13 @@ func (c *client) putStill(ctx context.Context, project, frame string, png []byte
 		return &apiError{Code: resp.StatusCode, Body: body}
 	}
 	return nil
+}
+
+// dropStill is DELETE /api/brine/projects/{id}/frames/{fid}/still: the
+// frame's old picture goes, as its page is broken now (204, also when it
+// had none; an older Vicent's 404 or 405 is left alone).
+func (c *client) dropStill(ctx context.Context, project, frame string) {
+	_, _ = c.call(ctx, "DELETE", "/api/brine/projects/"+project+"/frames/"+frame+"/still", nil, nil, 200, 204, 404, 405)
 }
 
 // cookies are the person's own for the session's port, from their preview
@@ -152,9 +161,12 @@ func (b *Bridge) stillPass(l Link, st *stillState, o *stillOpen) {
 			continue // fresh in the copy's zip
 		}
 		if png == nil {
-			// A broken page (session.ErrBrokenPage) gets none; an old still
-			// stays, as Vicent has no way to drop one.
+			// A broken page (an error overlay, a 5xx) gets none, and after an
+			// open its old one goes; any other failure leaves it.
 			if png, err = ws.Still(ctx, l.DevPort, f.Path, 1280, 800, b.cookies(l.Session, l.DevPort)); err != nil {
+				if o != nil && f.Still && errors.Is(err, session.ErrBrokenPage) {
+					c.dropStill(ctx, l.Project, f.ID)
+				}
 				continue
 			}
 		}

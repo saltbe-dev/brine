@@ -249,3 +249,38 @@ func TestPicturesFreshEachOpen(t *testing.T) {
 		t.Fatalf("puts %v, want %v", got, want)
 	}
 }
+
+// At an open, a frame whose page is broken now loses its old picture; one
+// whose page failed otherwise (no server, a timeout) keeps it.
+func TestPicturesDropBroken(t *testing.T) {
+	ctx := context.Background()
+	defer func(a, b time.Duration) { stillWait, stillEvery = a, b }(stillWait, stillEvery)
+	stillWait, stillEvery = 200*time.Millisecond, time.Hour
+	h := newBridgeHarness(t)
+	h.session("web")
+	w := &portWorld{listen: map[string][]int{"web": {5173}}, addr: map[string]string{"web:5173": echoServer(t, "dev")}}
+	h.b.Tunnels, h.b.TunnelEvery = w.hooks(), time.Hour
+	paths := []string{"/conta", "/", "/ok"}
+	o, err := h.b.Open(ctx, OpenRequest{Session: "web", Port: 5173, Paths: paths, Settings: "no"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.b.StopTunnel(o.Project)
+	h.ss.mu.Lock()
+	h.ss.stillBroke, h.ss.stillFail = map[string]bool{"/conta": true}, map[string]bool{"/": true}
+	h.ss.mu.Unlock()
+	if _, err := h.b.Open(ctx, OpenRequest{Session: "web", Port: 5173, Paths: paths, Settings: "no", Replace: true}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the broken page's picture gone", func() bool { return len(h.v.Drops()) > 0 })
+	time.Sleep(300 * time.Millisecond)
+	if d := h.v.Drops(); !slices.Equal(d, []string{o.Project + " /conta"}) {
+		t.Fatalf("drops %v", d)
+	}
+	p, _ := h.v.Project(o.Project)
+	for _, f := range p.Frames {
+		if f.Still != (f.Path != "/conta") {
+			t.Errorf("%s still=%v", f.Path, f.Still)
+		}
+	}
+}

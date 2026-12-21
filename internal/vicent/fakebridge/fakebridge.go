@@ -98,8 +98,9 @@ type Server struct {
 	Calls []string
 	// NoStills answers 404 to PUT …/still: a Vicent from before it.
 	NoStills bool
-	// StillPuts lists "project frame-path" of each picture put.
-	StillPuts []string
+	// StillPuts lists "project frame-path" of each picture put;
+	// StillDrops of each DELETE …/still.
+	StillPuts, StillDrops []string
 	// Bodies are the last JSON Brine sent, as sent: "clis" (the whole
 	// body), "open-meta" and "reference-meta" (the multipart "meta" parts).
 	Bodies map[string][]byte
@@ -277,6 +278,19 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		delete(p.Refs, r.PathValue("ref"))
+		w.WriteHeader(204)
+	}))
+	mux.HandleFunc("DELETE /api/brine/projects/{id}/frames/{fid}/still", s.with(func(w http.ResponseWriter, r *http.Request, p *Project) {
+		if s.NoStills {
+			http.NotFound(w, r)
+			return
+		}
+		for i, f := range p.Frames {
+			if f.ID == r.PathValue("fid") {
+				p.Frames[i].Still = false
+				s.StillDrops = append(s.StillDrops, p.ID+" "+f.Path)
+			}
+		}
 		w.WriteHeader(204)
 	}))
 	mux.HandleFunc("PUT /api/brine/projects/{id}/frames/{fid}/still", s.with(func(w http.ResponseWriter, r *http.Request, p *Project) {
@@ -636,4 +650,11 @@ func (s *Server) Stills() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return slices.Clone(s.StillPuts)
+}
+
+// Drops is a copy of StillDrops.
+func (s *Server) Drops() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.StillDrops)
 }

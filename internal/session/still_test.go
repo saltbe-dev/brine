@@ -80,8 +80,8 @@ func TestStillWithCookies(t *testing.T) {
 	}
 }
 
-// A broken page (a dev server's error overlay, a 5xx, nothing listening)
-// gets no picture; a good one does, with no cookies at all.
+// A broken page (a dev server's error overlay, a 5xx) gets no picture,
+// nor does a port with nothing listening, which is not broken; a good one does, with no cookies at all.
 func TestStillOfBrokenPage(t *testing.T) {
 	if _, err := os.Stat("/opt/chrome-headless-shell/chrome"); err != nil {
 		t.Skip("no headless Chrome here")
@@ -121,7 +121,7 @@ func TestStillOfBrokenPage(t *testing.T) {
 	l2, _ := net.Listen("tcp", "127.0.0.1:0")
 	gone := l2.Addr().(*net.TCPAddr).Port
 	l2.Close()
-	if _, err := ws.Still(context.Background(), gone, "/", 640, 480, ""); !errors.Is(err, session.ErrBrokenPage) {
-		t.Errorf("nothing listening: %v", err)
+	if _, err := ws.Still(context.Background(), gone, "/", 640, 480, ""); err == nil || errors.Is(err, session.ErrBrokenPage) {
+		t.Errorf("nothing listening: %v, not broken", err)
 	}
 }

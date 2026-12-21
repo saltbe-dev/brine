@@ -130,8 +130,8 @@ func parseDotenv(s string) map[string]string {
 // as for brine-browser-mcp). The person's cookies ("a=b; c=d", as the
 // preview sent them to this server; empty for none) come on stdin, never in
 // argv, a file or a log. argv: brine-still port path w h. Exit 7: the page
-// is broken (it did not load, answered 5xx, or shows a dev server's error
-// overlay), so it gets no picture.
+// is broken (it answered 5xx or shows a dev server's error overlay), so it
+// gets no picture; 8: it did not load (no server).
 const stillJS = `const {spawn}=require('child_process'),fs=require('fs'),os=require('os'),path=require('path');
 const [,,port,page,w,h]=process.argv;
 let jar='';process.stdin.on('data',d=>jar+=d).on('end',()=>run().catch(()=>process.exit(6)));
@@ -158,7 +158,7 @@ async function run(){
   await send('Page.enable',{},s);await send('Network.enable',{},s);
   const load=new Promise(r=>{loaded=r;setTimeout(r,15000)});
   const nav=await send('Page.navigate',{url:url+page},s);
-  if(nav.errorText)done(7);
+  if(nav.errorText)done(8);
   await load;await new Promise(r=>setTimeout(r,1500));
   if(status>=500)done(7);
   const {result}=await send('Runtime.evaluate',{expression:overlay,returnByValue:true},s);
@@ -172,8 +172,8 @@ const overlay='('+(()=>{const q=x=>document.querySelector(x);
     if(r&&r.querySelector('[data-nextjs-dialog],[data-nextjs-error-overlay],[data-nextjs-dialog-overlay]'))return true}
   return !!q('#nuxt-error-dev,.nuxt-error-page,astro-error-overlay')})+')()';`
 
-// ErrBrokenPage: the page did not load, answered 5xx or shows a dev
-// server's error overlay; it gets no picture.
+// ErrBrokenPage: the page answered 5xx or shows a dev server's error
+// overlay; it gets no picture. A page that does not load is another error.
 var ErrBrokenPage = errors.New("the page is broken")
 
 // MaxStill bounds one picture.
