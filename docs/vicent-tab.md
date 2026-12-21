@@ -159,11 +159,19 @@ The person chooses the CLI and its model inside Vicent, among the connected ones
   for the others, whose cheap model Brine does not know).
   Sent when Vicent is ready, after each start of it, and when the list changes (checked every
   5 s, and at once when a chat reply reaches a limit). 404: an older Vicent; not sent again
-  until the list changes. No secret is ever in it.
+  until the list changes. Any other refusal (a 400, a 5xx, no answer) is logged once and sent
+  again when the list changes or after 3 minutes. No secret is ever in it.
 
 - `{vicentConnect: {cli}}` from Vicent's page (the frame's window and origin; `cli` one of the
   four ids) opens Settings → Accounts at that CLI (`/settings/accounts#codex`). The frame stays
   as it was, so going back finds Vicent where it was.
+- `{type: "vicentSettings", project}` from Vicent's page (the frame's window and origin; a
+  linked project) shows the app's settings question again; the answer goes to the bar's same
+  route (`/settings`), so a yes sends the values through the tunnel, a no sends `{vars:{}}`.
+- When the review closes without bringing anything (**Not now**, ✕, Escape), Brine posts
+  `{type: "brineReviewClosed", project}` into Vicent's frame, so its page can stop waiting.
+- The bar of a copy ("From loja-1 · …") shows only on a linked project's page in the frame,
+  not on Vicent's project list.
 - A run that stopped at its CLI's usage limit (`run.state` `"limit"`, with `run.cli` and
   `run.resets_at` in unix ms, 0 unknown): `vicent_status` adds `said`, the plain words to tell
   the person, and the copy's bar in the tab says the same with the local time it comes back.
@@ -237,6 +245,9 @@ the changes back through **Review changes from Vicent**, and nothing enters the 
 4. **Stills.** When the session's server answers, Brine sends pictures of the screens (see
    "Stills"). A failure only leaves them out.
 
+Open waits for the tunnel up to 10 s (the ports and, on yes, the settings are sent before the
+copy's dev server starts where it can), then goes on; the copy's bar says when it comes.
+
 #### Tunnel frames
 
 - Brine's server opens a WebSocket to `GET /api/brine/projects/{id}/tunnel` on 7633, with
@@ -270,8 +281,10 @@ the changes back through **Review changes from Vicent**, and nothing enters the 
   server's own port, 7633 and 7634 are never listed. Brine never wakes Vicent for a tunnel.
 - The end: Brine closes with status 1000 when the session stops or the link moves on. Vicent
   closes with status 1000 when the project closes; Brine then does not come back. Any other
-  cut: Brine connects again after 1 s, 2 s… up to 15 s, sends the ports, then the settings
-  (`POST …/env`) if the person said yes.
+  cut: Brine connects again after 1 s, 2 s… up to 15 s (back to 1 s after a tunnel that
+  worked), sends the ports, then the settings (`POST …/env`) if the person said yes.
+- A tunnel that is down is tried again at once when the link's page is asked for (the person
+  opens the project in the tab), e.g. after the project was deleted in Vicent and restored.
 
 #### Stills
 
@@ -285,6 +298,15 @@ the changes back through **Review changes from Vicent**, and nothing enters the 
 - `paths.json`: an object from each entry's name to its path, e.g.
   `{"0.png":"/login","0-phone.png":"/login","2.png":"/settings"}`. Only the entries in the zip
   are in it.
+- Open waits for the pictures up to 3 s; later ones go afterwards, one at a time:
+  `PUT /api/brine/projects/{id}/frames/{fid}/still`, `image/png` (1280×800), answered 204.
+  Brine sends one for each frame whose `still` is false in `GET /api/brine/projects/{id}`,
+  when the session's server answers, checked every 30 s while the tunnel is up; each path is
+  tried once per link. 404 or 405: an older Vicent, not tried again for that link.
+- Pictures are taken with the person's own cookies for that preview (the ones the app's server
+  already receives through Brine's preview proxy), kept in memory for 24 h and handed to the
+  browser in the session's container on its standard input: never in a log, a command line,
+  the environment or anything sent to Vicent. Only the PNG leaves.
 
 ### References
 
@@ -296,7 +318,8 @@ other site).
   projects, and the repositories of the connected GitHub account that are not one yet.
   Vicent never sees the list. Not for view-only devices.
 - On a choice: `PUT /api/brine/projects/{id}/references/{ref}`, multipart, `meta` (JSON
-  `{name, commit}`; `commit` is the repository's HEAD) then `bundle`: one commit without
+  `{name, commit}`; `commit` is a label, the repository's commit at HEAD: the bundle's own
+  commit differs, since it has no parents and fewer files) then `bundle`: one commit without
   parents, branch `refs/heads/main`, holding the tracked files at HEAD less submodules,
   `.env*`, keys and token files (`*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`,
   `*.ppk`, `*.asc`, `*.gpg`, `*.kdbx`, `id_rsa`/`id_ecdsa`/`id_ed25519`/`id_dsa` but their
@@ -310,6 +333,10 @@ other site).
   add or **Refresh**, at its default branch as GitHub has it; the folder is only read (the work is in a
   throwaway repository that borrows its objects).
 - Audit: `vicent_reference` (`kind:id`), `vicent_reference_removed`.
+
+The bodies as Brine's code sends them (`clis`, Open's `meta`, a reference's `meta`) are in
+`internal/vicent/testdata/bridge-*.json`, written by `TestBodyFixtures`
+(`BRINE_UPDATE_FIXTURES=1` rewrites them); commits read `<commit>`, the link id `<link>`.
 
 ### By conversation
 

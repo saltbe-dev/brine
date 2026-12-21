@@ -38,6 +38,11 @@ version is listed as unreleased.
   project as its latest commit's files, without `.env` files or keys, and can be refreshed or
   removed. Brine's agent can do the same when you name the repository. Not for view-only
   devices.
+- **The Vicent tab after a restart or a restore.** The tunnel to the session comes back at
+  once when Vicent starts again or a deleted project is restored, opening a screen waits for
+  it briefly, every screen of the project gets a picture (taken with your preview's own
+  login), Vicent can ask the app's settings question again, and a refusal of the account list
+  is no longer retried every few seconds.
 - **Claude Code with an API key at its rate limit** gets the same choice. It used to end, after
   minutes of Claude Code's own retries, with only "Request rejected (429)"; while it retries,
   the reply now says it is at its rate limit and trying again.
