@@ -39,6 +39,15 @@ func (c *client) dropStill(ctx context.Context, project, frame string) {
 	_, _ = c.call(ctx, "DELETE", "/api/brine/projects/"+project+"/frames/"+frame+"/still", nil, nil, 200, 204, 404, 405)
 }
 
+// frameSize is the size a frame's picture is taken at: the frame's own
+// (narrower than 600: as a phone), else 1280×800.
+func frameSize(f FrameState) (int, int) {
+	if f.Width < 200 || f.Height < 200 || f.Width > 3840 || f.Height > 3840 {
+		return 1280, 800
+	}
+	return f.Width, f.Height
+}
+
 // cookies are the person's own for the session's port, from their preview
 // (Bridge.Cookies), for pages behind a sign-in.
 func (b *Bridge) cookies(session string, port int) string {
@@ -115,14 +124,16 @@ func (b *Bridge) fillStills(l Link, o *stillOpen) {
 func (b *Bridge) stillPass(l Link, st *stillState, o *stillOpen) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	ready := map[string][]byte{}
+	ready := map[string][]byte{} // path, or path+" phone"
 	if o != nil && o.pre != nil {
 		select {
 		case shots := <-o.pre:
 			for _, s := range shots {
-				if !s.phone {
-					ready[s.path] = s.png
+				k := s.path
+				if s.phone {
+					k += " phone"
 				}
+				ready[k] = s.png
 			}
 		case <-ctx.Done():
 			return
@@ -150,7 +161,13 @@ func (b *Bridge) stillPass(l Link, st *stillState, o *stillOpen) {
 		b.stillMu.Lock()
 		done := st.tried[f.Path]
 		b.stillMu.Unlock()
+		w, h := frameSize(f)
 		png := ready[f.Path]
+		if w == 390 && h == 844 {
+			png = ready[f.Path+" phone"]
+		} else if w != 1280 || h != 800 {
+			png = nil // the opening's are of another size
+		}
 		if done || (png == nil && !up) {
 			continue // tried already, or no server to take it from now
 		}
@@ -163,7 +180,7 @@ func (b *Bridge) stillPass(l Link, st *stillState, o *stillOpen) {
 		if png == nil {
 			// A broken page (an error overlay, a 5xx) gets none, and after an
 			// open its old one goes; any other failure leaves it.
-			if png, err = ws.Still(ctx, l.DevPort, f.Path, 1280, 800, b.cookies(l.Session, l.DevPort)); err != nil {
+			if png, err = ws.Still(ctx, l.DevPort, f.Path, w, h, b.cookies(l.Session, l.DevPort)); err != nil {
 				if o != nil && f.Still && errors.Is(err, session.ErrBrokenPage) {
 					c.dropStill(ctx, l.Project, f.ID)
 				}

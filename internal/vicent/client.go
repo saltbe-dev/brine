@@ -262,6 +262,9 @@ type FrameState struct {
 	Reason string `json:"reason,omitempty"`
 	// Still: Vicent has a picture of it (PUT …/frames/{fid}/still).
 	Still bool `json:"still"`
+	// Width and Height: the frame's size in Vicent's canvas (0: unknown).
+	Width  int `json:"width,omitempty"`
+	Height int `json:"height,omitempty"`
 }
 
 func (c *client) project(ctx context.Context, id string) (p ProjectState, err error) {

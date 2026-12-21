@@ -299,7 +299,9 @@ copy's dev server starts where it can), then goes on; the copy's bar says when i
   `{"0.png":"/login","0-phone.png":"/login","2.png":"/settings"}`. Only the entries in the zip
   are in it.
 - Open waits for the pictures up to 3 s; later ones go afterwards, one at a time:
-  `PUT /api/brine/projects/{id}/frames/{fid}/still`, `image/png` (1280×800), answered 204.
+  `PUT /api/brine/projects/{id}/frames/{fid}/still`, `image/png`, answered 204, at the
+  frame's own `width`×`height` from `GET /api/brine/projects/{id}` (narrower than 600 as a
+  phone; 1280×800 when absent or outside 200 to 3840).
   After each open, every frame of the project gets a fresh one once, over an old still too
   (the paths in the zip excepted). Between opens, Brine sends one for each frame whose `still`
   is false in `GET /api/brine/projects/{id}`, when the session's server answers, checked every

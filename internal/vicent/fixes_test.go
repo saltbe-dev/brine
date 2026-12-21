@@ -284,3 +284,37 @@ func TestPicturesDropBroken(t *testing.T) {
 		}
 	}
 }
+
+// Each frame's picture is taken at its own size: a phone frame as a phone.
+func TestPicturesAtFrameSize(t *testing.T) {
+	ctx := context.Background()
+	defer func(a, b time.Duration) { stillWait, stillEvery = a, b }(stillWait, stillEvery)
+	stillWait, stillEvery = 100*time.Millisecond, time.Hour
+	h := newBridgeHarness(t)
+	h.session("web")
+	w := &portWorld{listen: map[string][]int{"web": {5173}}, addr: map[string]string{"web:5173": echoServer(t, "dev")}}
+	h.b.Tunnels, h.b.TunnelEvery = w.hooks(), time.Hour
+	paths := []string{"/a", "/b", "/c"}
+	o, err := h.b.Open(ctx, OpenRequest{Session: "web", Port: 5173, Paths: paths, Settings: "no"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.b.StopTunnel(o.Project)
+	h.v.SizeFrame(o.Project, "/a", 390, 844)
+	h.v.SizeFrame(o.Project, "/b", 1440, 900)
+	h.ss.mu.Lock()
+	h.ss.stillDelay, h.ss.stillArgv = 300*time.Millisecond, nil
+	h.ss.mu.Unlock()
+	if _, err := h.b.Open(ctx, OpenRequest{Session: "web", Port: 5173, Paths: paths, Settings: "no", Replace: true}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the pictures", func() bool { return len(h.v.Stills()) >= 3 })
+	h.ss.mu.Lock()
+	argv := strings.Join(h.ss.stillArgv, "\n")
+	h.ss.mu.Unlock()
+	for _, want := range []string{"/a 390 844", "/b 1440 900", "/c 1280 800"} {
+		if !strings.Contains(argv, want) {
+			t.Errorf("no picture %q in\n%s", want, argv)
+		}
+	}
+}

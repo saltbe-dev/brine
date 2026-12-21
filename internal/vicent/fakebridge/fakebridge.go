@@ -34,10 +34,12 @@ type Meta struct {
 
 // Frame is a screen in a project.
 type Frame struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	Path  string `json:"path"`
-	Still bool   `json:"still"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Path   string `json:"path"`
+	Still  bool   `json:"still"`
+	Width  int    `json:"width,omitempty"`
+	Height int    `json:"height,omitempty"`
 }
 
 // Project is one copy of a session's site.
@@ -142,6 +144,19 @@ func (s *Server) Project(id string) (Project, bool) {
 		return Project{}, false
 	}
 	return *p, true
+}
+
+// SizeFrame gives the frames at path a size, as Vicent's canvas would.
+func (s *Server) SizeFrame(project, path string, w, h int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if p := s.projects[project]; p != nil {
+		for i := range p.Frames {
+			if p.Frames[i].Path == path {
+				p.Frames[i].Width, p.Frames[i].Height = w, h
+			}
+		}
+	}
 }
 
 // Only returns the one project there is.
