@@ -1199,11 +1199,20 @@ func TestSiteCookiesStayWithTheSite(t *testing.T) {
 	originA := h.open(c, "a", port, Viewer{Owner: true})
 	originB := h.open(c, "b", port, Viewer{Owner: true})
 	get(t, c, originA+"/cookies")
-	if _, body := get(t, c, originA+"/"); !strings.Contains(body, "sid=secret") {
-		t.Fatalf("A's own cookie: %q", body)
+	_, bodyA := get(t, c, originA+"/")
+	if !strings.Contains(bodyA, "sid=secret") {
+		t.Fatalf("A's own cookie: %q", bodyA)
 	}
 	if _, body := get(t, c, originB+"/"); !strings.HasSuffix(body, "cookie=") {
 		t.Errorf("B got A's cookies: %q", body)
+	}
+	// For Vicent's pictures: exactly what A's server got, nothing for B.
+	_, seen, _ := strings.Cut(bodyA, "cookie=")
+	if got := h.s.CookiesFor("a", port); got == "" || got != seen {
+		t.Errorf("kept %q, the site saw %q", got, seen)
+	}
+	if got := h.s.CookiesFor("b", port); got != "" {
+		t.Errorf("B: %q", got)
 	}
 	// The namespace depends on the run and the generation.
 	other := New(Config{Ports: h.s.Ports()})

@@ -126,6 +126,8 @@ type Service struct {
 	pool   *pool
 	limits limits
 
+	cookieMu    sync.Mutex
+	cookies     map[string]keptCookies // CookiesFor
 	mu          sync.Mutex
 	tokens      map[string]*pending // sha256(token) -> pending entry
 	grants      map[string]*grant   // sha256(cookie) -> grant

@@ -278,6 +278,7 @@ func (s *Service) rewrite(pr *httputil.ProxyRequest) {
 		}
 	}
 	s.requestCookies(pr.Out, s.namespace(tg.pport, tg.g.gen))
+	s.keepCookies(tg.x.ID, tg.g.cport, pr.Out.Header.Get("Cookie"))
 	if frameNavigation(pr.In) {
 		// A plain body, so the selector's tag can go in (injectPick).
 		pr.Out.Header.Del("Accept-Encoding")
@@ -403,4 +404,39 @@ func (s *Service) status(w http.ResponseWriter, r *http.Request, g *grant) {
 		}
 	}
 	_ = json.NewEncoder(w).Encode(out)
+}
+
+// The person's cookies for a session's port, as the last request through
+// their preview carried them to that server (Brine's own already gone): for
+// the pictures Vicent gets of pages behind a sign-in (CookiesFor). Kept in
+// memory only, for a day at most, and never logged.
+type keptCookies struct {
+	value string
+	at    time.Time
+}
+
+func (s *Service) keepCookies(session string, port int, v string) {
+	k := session + ":" + itoa(port)
+	s.cookieMu.Lock()
+	defer s.cookieMu.Unlock()
+	if s.cookies == nil {
+		s.cookies = map[string]keptCookies{}
+	}
+	if v == "" {
+		delete(s.cookies, k)
+		return
+	}
+	s.cookies[k] = keptCookies{v, time.Now()}
+}
+
+// CookiesFor is what the person's preview of session's port last sent to it
+// ("" for nothing, or after a day).
+func (s *Service) CookiesFor(session string, port int) string {
+	s.cookieMu.Lock()
+	defer s.cookieMu.Unlock()
+	c, ok := s.cookies[session+":"+itoa(port)]
+	if !ok || time.Since(c.at) > 24*time.Hour {
+		return ""
+	}
+	return c.value
 }
