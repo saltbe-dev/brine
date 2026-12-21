@@ -129,7 +129,7 @@ func (s *Server) bridgeGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := map[string]any{"project": p, "session": l.Session, "settings": l.Settings, "accepted": l.Accepted,
-		"tunnel": s.Bridge.Tunnel(p), "review": nil}
+		"tunnel": s.Bridge.Tunnel(p), "review": nil, "server": s.Bridge.ServerUp(r.Context(), l)}
 	if x, err := s.M.Get(r.Context(), l.Session); err == nil {
 		out["session_name"], out["session_status"] = x.Name, x.Status
 	}

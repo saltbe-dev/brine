@@ -573,6 +573,15 @@ func up(args []string) error {
 		apiSrv.Vicent = vm
 		vm.Sync(ctx)
 		go vm.Run(ctx, 30*time.Second)
+		hooks, appDir := bridgeHooks(pv.svc)
+		bridge := &vicent.Bridge{M: vm, Sessions: bridgeSessions{m}, Dial: pv.svc.DialApp, Dir: appDir, Tunnels: hooks,
+			Audit: gate.Audit, Log: log,
+			Publish: func(typ string, d any) { hub.Publish(typ, d) },
+			Notify: func(ctx context.Context, title, body, url string) {
+				push.NotifyFull(ctx, notify.Message{Title: title, Body: body, URL: url, Tag: "v:" + url})
+			}}
+		apiSrv.Bridge, orchestrator.Vicent = bridge, bridge
+		go bridge.StartTunnels(ctx)
 	}
 	handler := apiSrv.Handler()
 	webHandler := auth.Wrap(handler, web.HandlerFrames(pv.frames))

@@ -201,8 +201,11 @@ func (b *Bridge) publish(typ string, data any) {
 	}
 }
 
-func (b *Bridge) step(sessionID, op, step string, err error) {
+func (b *Bridge) step(sessionID, op, step string, err error, project ...string) {
 	d := map[string]string{"session": sessionID, "op": op, "step": step}
+	if len(project) > 0 {
+		d["project"] = project[0]
+	}
 	if err != nil {
 		d["error"] = err.Error()
 	}
@@ -528,14 +531,14 @@ func (b *Bridge) Review(ctx context.Context, project, by string) (p *Pending, er
 		return nil, err
 	}
 	defer func() {
-		b.step(x.ID, "review", map[bool]string{true: "done", false: "failed"}[err == nil], err)
+		b.step(x.ID, "review", map[bool]string{true: "done", false: "failed"}[err == nil], err, project)
 		b.audit(ctx, by, "review_from_vicent", x.Name, "", err)
 	}()
 	ws, err := b.Sessions.Workspace(ctx, x.ID)
 	if err != nil {
 		return nil, err
 	}
-	b.step(x.ID, "review", "starting", nil)
+	b.step(x.ID, "review", "starting", nil, project)
 	if err := b.ready(ctx); err != nil {
 		return nil, err
 	}
@@ -544,7 +547,7 @@ func (b *Bridge) Review(ctx context.Context, project, by string) (p *Pending, er
 		return nil, err
 	}
 	b.confirm(ctx, c, l)
-	b.step(x.ID, "review", "reading", nil)
+	b.step(x.ID, "review", "reading", nil, project)
 	bundle, head, err := c.bundle(ctx, project, session.MaxBundle)
 	if err != nil {
 		return nil, err
@@ -555,7 +558,7 @@ func (b *Bridge) Review(ctx context.Context, project, by string) (p *Pending, er
 	if !session.ValidObject(head) {
 		return nil, errors.New("Vicent sent no valid head")
 	}
-	b.step(x.ID, "review", "comparing", nil)
+	b.step(x.ID, "review", "comparing", nil, project)
 	if err := ws.Fetch(ctx, l.ID, l.Base, head, bundle); err != nil {
 		return nil, err
 	}
@@ -1017,4 +1020,14 @@ func (b *Bridge) StartServer(ctx context.Context, project, by string) (err error
 		return ErrAgentWorking
 	}
 	return b.Sessions.Tell(ctx, x.ID, "Start this project's web server for development (for example npm run dev), in the background so it keeps running, and say on which port it listens. Do not change any file.")
+}
+
+// ServerUp reports whether the session's own web server, the one the copy
+// was opened from, still listens.
+func (b *Bridge) ServerUp(ctx context.Context, l Link) bool {
+	x, err := b.Sessions.Get(ctx, l.Session)
+	if err != nil || x.Status != store.StatusRunning || l.DevPort == 0 {
+		return false
+	}
+	return slices.Contains(b.tunnelPorts(ctx, x, 0), l.DevPort)
 }
