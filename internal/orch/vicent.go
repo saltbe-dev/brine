@@ -25,7 +25,7 @@ func (o *Orchestrator) vicentTools() []Tool {
 	sess := str("The session whose site it is (name or id)")
 	screen := str("A screen: its path in the site (\"/login\"), or its name in Vicent. Empty: the first one")
 	return []Tool{
-		{Name: "vicent_open", Description: "Open a session's site in Vicent, Saltbe's design copilot, to redesign its screens visually: Vicent gets a copy of the session's current code (uncommitted work included, never ignored or .env files) and shows the screens you list. Use it when the user wants to design, restyle or rework how screens look (\"send the login screen to Vicent\"). Opening again replaces Vicent's copy with the session's current code; if Vicent has changes not brought back yet it refuses, and the user decides in Brine. If the app has .env settings the user has not answered about yet, it stops and the user must open it from the preview once. Then use vicent_ask, vicent_status, vicent_look, and vicent_propose to bring the result back.",
+		{Name: "vicent_open", Description: "Open a session's site in Vicent, Saltbe's design copilot, to redesign its screens visually: Vicent gets a copy of the session's current code (uncommitted work included, never ignored or .env files) and shows the screens you list. Use it when the user wants to design, restyle or rework how screens look (\"send the login screen to Vicent\"). Opening again replaces Vicent's copy with the session's current code; if Vicent has changes not brought back yet it refuses, and the user decides in Brine. If the app has .env settings the user has not answered about yet, it opens without them and says so. Then use vicent_ask, vicent_status, vicent_look, and vicent_propose to bring the result back.",
 			InputSchema: obj(map[string]any{
 				"session": sess,
 				"screens": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Paths of the screens in the site, the main one first, e.g. [\"/login\"]. Default [\"/\"]"},
@@ -64,15 +64,12 @@ func (o *Orchestrator) vicentOpen(ctx context.Context, c Caller, args json.RawMe
 	r := Request{Action: "vicent_open", Target: x.Name, Risk: RiskAct, Args: a, Step: a.Step,
 		Summary: fmt.Sprintf("Open %s's screens in Vicent: %v", x.Name, a.Screens)}
 	return o.gated(ctx, c, r, func(string, *store.AuditEntry) (string, error) {
-		op, err := o.Vicent.Open(ctx, vicent.OpenRequest{Session: x.ID, Paths: a.Screens, By: c.Actor})
+		op, err := o.Vicent.Open(ctx, vicent.OpenRequest{Session: x.ID, Paths: a.Screens, WithoutSettings: true, By: c.Actor})
 		var ue *vicent.UnsentError
-		var sq *vicent.SettingsQuestion
 		var so *vicent.SessionOffError
 		switch {
 		case errors.As(err, &ue):
 			return "", errors.New("Vicent has changes to this site that were not brought back to the session. Ask the user whether to bring them in first (vicent_propose) or to replace them, which they choose in Brine's Vicent tab")
-		case errors.As(err, &sq):
-			return "", errors.New("this app has .env settings and the user has not said yet whether Vicent may use them: ask them to click \"Open in Vicent\" once in the session's preview")
 		case errors.As(err, &so):
 			return "", fmt.Errorf("session %s is %s: start it first", x.Name, so.State)
 		case err != nil:
@@ -82,6 +79,9 @@ func (o *Orchestrator) vicentOpen(ctx context.Context, c Caller, args json.RawMe
 			"note": "The user can see it in Brine's Vicent tab. Screens show live, with sample data, or as a still picture while Vicent prepares them."}
 		if len(op.Missing) > 0 {
 			out["env_files_not_sent"] = op.Missing
+		}
+		if op.SettingsAsked {
+			out["settings"] = "Opened without the app's .env settings: the user has not said yet whether Vicent may use them, so screens that need them may show sample data. Tell the user they can allow it by clicking \"Open in Vicent\" once in the session's preview."
 		}
 		return asJSON(out)
 	})
