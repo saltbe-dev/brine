@@ -168,11 +168,20 @@ the changes back through **Review changes from Vicent**, and nothing enters the 
   offers **Ask the agent to merge**, which tells the session's CLI the two commit ids and the
   file names, never content.
 - **Accept:** waits while the session's agent works (says so). The files change in place
-  (`read-tree -m -u`, which refuses to overwrite a file changed meanwhile) and one commit on
-  the session's branch (made with `commit-tree`: no hooks) holds the files that changed, as
-  they are after the merge; the rest of the work stays as it was, staged or not. Then Vicent
-  hears `returned {head}` (retried later if it cannot be reached). **Undo** is the same merge
-  backwards, as a new commit; the session's later work stays.
+  (`read-tree -m -u`, which refuses to overwrite a file changed meanwhile), and one commit on
+  the session's branch (made with `commit-tree`: no hooks) holds Vicent's changes only: HEAD
+  plus base..theirs, merged in a throwaway index. The session's own uncommitted edits stay
+  uncommitted in the work tree, even in the same files (whose index entries become the
+  commit's). When Vicent changed lines the session is still editing uncommitted, the two
+  cannot be told apart: the review says so beforehand, and accepting leaves everything in the
+  work tree with no commit. Then Vicent hears `returned {head}` (retried later if it cannot be
+  reached).
+- **Undo** is the same merge backwards, as a new commit when the acceptance made one; the
+  session's later work stays. Then Vicent hears `POST /api/brine/projects/{id}/undone {head}`
+  (retried later if it cannot be reached) and puts its base back to before that acceptance:
+  the changes count as unsent again, and can be sent again.
+- A review, an acceptance or an undo on a paused or stopped session answers `session-off`;
+  the sheet offers **Resume the session** (`?start=1`), as Open does.
 - Opening again the same session and app reuses the project; with unsent changes Brine asks
   first (Open Vicent, or Replace with the session's code).
 
@@ -225,17 +234,22 @@ the changes back through **Review changes from Vicent**, and nothing enters the 
 - Part `stills` of `POST /api/brine/projects`, after `meta` and `bundle`, with content type
   `application/zip`, present only when at least one picture was taken. Entries are stored
   (not compressed).
-- `<n>.png`: `n` is the index of the path in `meta.paths` (`0.png` is the first, the current
-  screen). At most 5 (indexes 0 to 4); a picture that failed is missing, so numbers can skip.
-  Each is a PNG of the page at 1280×800, at most 8 MiB; all together at most 20 MiB.
+- `<n>.png` (1280×800) and `<n>-phone.png` (390×844): `n` is the index of the path in
+  `meta.paths` (`0.png` is the first, the current screen). At most 5 paths (indexes 0 to 4);
+  a picture that failed is missing, so names can skip. Each is a PNG of the page, at most
+  8 MiB; all together at most 20 MiB. Vicent picks the size closest to the frame.
 - `paths.json`: an object from each entry's name to its path, e.g.
-  `{"0.png":"/login","2.png":"/settings"}`. Only the entries in the zip are in it.
+  `{"0.png":"/login","0-phone.png":"/login","2.png":"/settings"}`. Only the entries in the zip
+  are in it.
 
 ### By conversation
 
 `vicent_open`, `vicent_add_screen`, `vicent_ask`, `vicent_status`, `vicent_look` (answers with
 the PNG), `vicent_cancel` follow the autonomy rules and are audited. `vicent_propose` only
-prepares the review and notifies full-access devices: nothing is applied, in every mode.
+prepares the review and notifies full-access devices: nothing is applied, in every mode. When
+the app has `.env` settings the person has not answered about, `vicent_open` opens the screen
+without them, and its answer says so and how to allow them (Open in Vicent once from the
+preview).
 
 Audit actions: `open_in_vicent`, `review_from_vicent`, `accept_from_vicent`,
 `undo_from_vicent`, `vicent_to_agent`, `vicent_settings` (yes/no), `vicent_start_server`, and
