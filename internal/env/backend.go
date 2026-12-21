@@ -42,8 +42,9 @@ const (
 )
 
 // Session containers are "brine-s-<12 hex>"; throwaway sign-in containers
-// (Settings → Accounts) are "brine-l-<12 hex>".
-var nameRe = regexp.MustCompile(`^brine-[sl]-[0-9a-f]{12}$`)
+// (Settings → Accounts) are "brine-l-<12 hex>"; an app Brine runs for the
+// person (Vicent) is "brine-a-<12 hex>".
+var nameRe = regexp.MustCompile(`^brine-[sla]-[0-9a-f]{12}$`)
 
 // ValidName reports whether name is a container name Brine generates.
 // Callers never act on a container whose name fails this check.
@@ -51,6 +52,13 @@ func ValidName(name string) bool { return nameRe.MatchString(name) }
 
 // ContainerName maps a session id ("s-<12 hex>") to its container name.
 func ContainerName(sessionID string) string { return "brine-" + sessionID }
+
+// LabelApp marks an app's container with the app's name ("vicent"). It is
+// no session: Reconcile leaves it to the app's own manager.
+const LabelApp = "dev.saltbe.brine.app"
+
+// IsAppName reports whether name is an app's container.
+func IsAppName(name string) bool { return ValidName(name) && strings.HasPrefix(name, "brine-a-") }
 
 // LabelLogin marks a throwaway sign-in container with its account.
 const LabelLogin = "dev.saltbe.brine.login"

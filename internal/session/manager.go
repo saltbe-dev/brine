@@ -950,7 +950,9 @@ func (m *Manager) Reconcile(ctx context.Context) (ReconcileReport, error) {
 	}
 	var own []env.Container
 	for _, c := range cs {
-		if c.Instance == m.instance {
+		// An app's container (Vicent) is no session: its own manager
+		// keeps it across restarts.
+		if c.Instance == m.instance && !env.IsAppName(c.Name) {
 			own = append(own, c)
 		}
 	}

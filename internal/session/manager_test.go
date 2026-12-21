@@ -323,6 +323,8 @@ func TestReconcile(t *testing.T) {
 	// an orphan of this instance and a container of another instance
 	fb.state["brine-s-aaaaaaaaaaaa"] = env.Container{Name: "brine-s-aaaaaaaaaaaa", State: "running", Instance: m.instance}
 	fb.state["brine-s-bbbbbbbbbbbb"] = env.Container{Name: "brine-s-bbbbbbbbbbbb", State: "running", Instance: "i-other"}
+	// Vicent's container is no session, and outlives restarts.
+	fb.state["brine-a-cccccccccccc"] = env.Container{Name: "brine-a-cccccccccccc", State: "paused", Instance: m.instance}
 
 	rep, err := m.Reconcile(ctx)
 	if err != nil {
@@ -333,6 +335,9 @@ func TestReconcile(t *testing.T) {
 	}
 	if _, ok := fb.state["brine-s-bbbbbbbbbbbb"]; !ok {
 		t.Fatal("removed another instance's container")
+	}
+	if c, ok := fb.state["brine-a-cccccccccccc"]; !ok || c.State != "paused" {
+		t.Fatalf("touched the app's container: %+v", c)
 	}
 }
 
