@@ -29,6 +29,10 @@ version is listed as unreleased.
   done, and carries on from where the work stopped. Devices with notifications on get a push.
   New conversations start on an account that is not at its limit. This is for Brine's own
   chat: a coding session that reaches a limit still stays with its CLI.
+- **Vicent works with every connected account**, not only Claude's: Codex, Gemini CLI and
+  Antigravity reach it as they reach a session, and Vicent is told which are connected, which
+  are at their limit and their models, so you choose there. Connecting or removing an account
+  while Vicent runs takes effect once it is idle, without losing anything.
 - **Claude Code with an API key at its rate limit** gets the same choice. It used to end, after
   minutes of Claude Code's own retries, with only "Request rejected (429)"; while it retries,
   the reply now says it is at its rate limit and trying again.

@@ -98,7 +98,7 @@ type Install struct {
 	Error string `json:"error,omitempty"`
 }
 
-// Credentials is the Claude account (internal/accounts).
+// Credentials are the CLIs' accounts (internal/accounts).
 type Credentials interface {
 	Connected(ctx context.Context, cli string) bool
 	Launch(ctx context.Context, cli string) (env.Launch, error)
@@ -133,6 +133,9 @@ type Config struct {
 	// FreeMemory is the memory available on this computer (ok false: unknown).
 	FreeMemory func(ctx context.Context) (uint64, bool)
 	Publish    func(typ string, data any)
+	// ChatLimits are the CLIs at their usage limit, and when it ends (unix
+	// ms, 0 unknown), as Brine's chat knows them (store.ChatLimits).
+	ChatLimits func(ctx context.Context) (map[string]int64, error)
 	Log        *slog.Logger
 	// IdleAfter: paused after this long without use (default 15 minutes).
 	IdleAfter time.Duration

@@ -68,6 +68,7 @@ type Bridge struct {
 	mu      sync.Mutex
 	reviews map[string]*Pending // by project
 	tunnels map[string]*tunnel  // by project
+	kick    chan struct{}       // RunCLIs
 	linkMu  sync.Mutex          // the stored links
 }
 

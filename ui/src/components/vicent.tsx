@@ -465,7 +465,7 @@ function VicentIntro({ s, onError }: { s: VicentStatus; onError: (m: string) => 
               session.
             </li>
             <li>
-              <Icon name="user" size={15} /> Uses the Claude account connected here. Nothing else to sign in to.
+              <Icon name="user" size={15} /> Uses the accounts connected here. Nothing else to sign in to.
             </li>
             <li>
               <Icon name="cloud" size={15} />

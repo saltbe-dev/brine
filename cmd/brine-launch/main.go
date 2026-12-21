@@ -46,6 +46,7 @@ import (
 //
 //	1  chat --file (attachments), chat --cli local --llm-url --model
 //	2  chat --cli antigravity; Codex may use Brine's tools in the chat
+//	   app start takes OPENAI_API_KEY and GEMINI_API_KEY (Vicent's CLIs)
 const protocol = 2
 
 const (

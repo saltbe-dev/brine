@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -271,13 +272,51 @@ func (f *fakeBackend) RunCommand(env.Spec) (string, []string, []string, error) {
 	return "", nil, nil, nil
 }
 
-type fakeCreds struct{ connected bool }
-
-func (c *fakeCreds) Connected(context.Context, string) bool { return c.connected }
-func (c *fakeCreds) Launch(context.Context, string) (env.Launch, error) {
-	return env.Launch{Secrets: map[string]string{"CLAUDE_CODE_OAUTH_TOKEN": "tok-123", "OPENAI_API_KEY": "not-for-vicent"}}, nil
+// fakeCreds: Claude's account (connected), and the other CLIs' (other).
+type fakeCreds struct {
+	connected bool
+	mu        sync.Mutex
+	other     map[string]map[string]string // connected CLI -> its secrets
 }
-func (c *fakeCreds) Mounts(string) []env.Mount { return nil }
+
+func (c *fakeCreds) Connected(_ context.Context, cli string) bool {
+	if cli == "claude" {
+		return c.connected
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.other[cli] != nil
+}
+func (c *fakeCreds) Launch(_ context.Context, cli string) (env.Launch, error) {
+	if cli == "claude" {
+		if !c.connected {
+			return env.Launch{}, nil
+		}
+		// Another CLI's variable in Claude's launch never goes.
+		return env.Launch{Secrets: map[string]string{"CLAUDE_CODE_OAUTH_TOKEN": "tok-123", "OPENAI_API_KEY": "not-for-vicent"}}, nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return env.Launch{Secrets: maps.Clone(c.other[cli])}, nil
+}
+func (c *fakeCreds) Mounts(cli string) []env.Mount {
+	if cli == "codex" {
+		return []env.Mount{{Source: "/data/accounts/codex", Target: "/home/brine/.codex"}}
+	}
+	return nil
+}
+func (c *fakeCreds) set(cli string, secrets map[string]string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.other == nil {
+		c.other = map[string]map[string]string{}
+	}
+	if secrets == nil {
+		delete(c.other, cli)
+	} else {
+		c.other[cli] = secrets
+	}
+}
 
 type memSettings struct {
 	mu sync.Mutex

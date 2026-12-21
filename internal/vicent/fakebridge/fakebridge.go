@@ -80,6 +80,15 @@ type Server struct {
 	n        int
 	// Calls lists "METHOD path" of every call, for tests.
 	Calls []string
+	// CLIs is the last PUT /api/brine/clis, as sent.
+	CLIs json.RawMessage
+}
+
+// CLIList is the last list of CLIs Brine sent.
+func (s *Server) CLIList() json.RawMessage {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.CLIs
 }
 
 func (s *Server) git(dir string, args ...string) (string, error) {
@@ -188,6 +197,19 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(w, 200, map[string]bool{"ok": true})
 	}))
 	mux.HandleFunc("GET /api/brine/projects/{id}/tunnel", s.tunnel)
+	mux.HandleFunc("PUT /api/brine/clis", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			CLIs json.RawMessage `json:"clis"`
+		}
+		if json.NewDecoder(r.Body).Decode(&req) != nil || len(req.CLIs) == 0 || req.CLIs[0] != '[' {
+			http.Error(w, "clis", 400)
+			return
+		}
+		s.mu.Lock()
+		s.CLIs = req.CLIs
+		s.mu.Unlock()
+		reply(w, 200, map[string]bool{"ok": true})
+	})
 	mux.HandleFunc("GET /api/brine/projects/{id}/frames/{fid}/shot", s.with(func(w http.ResponseWriter, r *http.Request, p *Project) {
 		for _, f := range p.Frames {
 			if f.ID == r.PathValue("fid") {

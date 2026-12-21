@@ -31,7 +31,8 @@ func (m *Manager) Container() string {
 }
 
 // spec is Vicent's container: a session's hardening and limits; its home,
-// its binaries read-only, and the Claude account's sign-in folder.
+// its binaries read-only, and the sign-in folders of the CLIs (clis.go):
+// always, so an account connected or removed later reaches it at once.
 func (m *Manager) spec(ctx context.Context) env.Spec {
 	mounts := []env.Mount{
 		{Source: m.Home(), Target: env.HomeDir},
@@ -44,7 +45,9 @@ func (m *Manager) spec(ctx context.Context) env.Spec {
 	}
 	vars := map[string]string{"TERM": "xterm-256color", "BRINE_APP": "vicent"}
 	if m.cfg.Creds != nil {
-		mounts = append(mounts, m.cfg.Creds.Mounts("claude")...)
+		for _, c := range VicentCLIs {
+			mounts = append(mounts, m.cfg.Creds.Mounts(c)...)
+		}
 		if ce, ok := m.cfg.Creds.(cliEnver); ok {
 			maps.Copy(vars, ce.CLIEnv(ctx, "claude"))
 		}
@@ -155,7 +158,7 @@ func (m *Manager) startLocked(ctx context.Context) error {
 		m.setState(StateAbsent, "")
 		return ErrNotReady
 	}
-	if m.cfg.Creds != nil && !m.cfg.Creds.Connected(ctx, "claude") {
+	if !m.anyAccount(ctx) {
 		m.setState(StateNoAccount, "")
 		return ErrNotReady
 	}
@@ -218,7 +221,10 @@ func (m *Manager) startLocked(ctx context.Context) error {
 			}
 		}
 	}
-	if err := m.launch(ctx); err != nil {
+	// Accounts that changed while it was paused or stopped: started again
+	// now, before anyone uses it.
+	restart := state == "running" && m.credsStale(ctx) && !m.busy(ctx)
+	if err := m.launch(ctx, restart); err != nil {
 		return err
 	}
 	return m.waitHealthy(ctx)
@@ -251,24 +257,20 @@ func (m *Manager) forgetSecret() {
 // launch runs Vicent in its container. A new run gets a new secret, kept in
 // a 0600 file of Brine's own (so that Brine, restarted, still reaches the
 // Vicent that kept running) and sent only on the launcher's stdin.
-func (m *Manager) launch(ctx context.Context) error {
+func (m *Manager) launch(ctx context.Context, restart bool) error {
 	secret := randomSecret()
 	stdin := "VICENT_EMBED_SECRET=" + secret + "\n"
-	if m.cfg.Creds != nil {
-		l, err := m.cfg.Creds.Launch(ctx, "claude")
-		if err != nil {
-			m.setState(StateFailed, err.Error())
-			return err
-		}
-		for k, v := range l.Secrets {
-			if k == "CLAUDE_CODE_OAUTH_TOKEN" || k == "ANTHROPIC_API_KEY" {
-				stdin += k + "=" + v + "\n"
-			}
-		}
+	creds, err := m.creds(ctx)
+	if err != nil {
+		m.setState(StateFailed, err.Error())
+		return err
+	}
+	for k, v := range creds {
+		stdin += k + "=" + v + "\n"
 	}
 	argv := []string{"brine-launch", "app", "start", "--name", "vicent"}
 	old, err := os.ReadFile(m.secretFile())
-	if err != nil || len(old) < 32 {
+	if restart || err != nil || len(old) < 32 {
 		// Brine does not know the running Vicent's secret: start it again.
 		argv = append(argv, "--restart")
 	}
@@ -294,6 +296,7 @@ func (m *Manager) launch(ctx context.Context) error {
 		if err := writeFile0600(m.secretFile(), secret); err != nil {
 			return err
 		}
+		m.launched(creds)
 	} else {
 		secret = string(trimSpace(old))
 	}
@@ -430,7 +433,7 @@ func (m *Manager) busy(ctx context.Context) bool {
 	}
 	for _, l := range strings.Split(string(r.Stdout), "\n") {
 		switch strings.TrimSpace(l) {
-		case "claude", "ffmpeg", "ffprobe":
+		case "claude", "codex", "gemini", "agy", "ffmpeg", "ffprobe":
 			return true
 		}
 	}
@@ -493,6 +496,7 @@ func (m *Manager) watch(ctx context.Context) {
 }
 
 func (m *Manager) idleCheck(ctx context.Context) {
+	m.applyCreds(ctx)
 	if m.getState() == StateReady && m.startMu.TryLock() {
 		if m.getState() == StateReady && !m.healthy(ctx) {
 			m.setState(StateUnresponsive, "")

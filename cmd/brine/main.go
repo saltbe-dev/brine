@@ -557,7 +557,8 @@ func up(args []string) error {
 				mem := hw.Get(ctx, true).Memory
 				return mem.AvailableBytes, mem.AvailableBytes > 0
 			},
-			Publish: func(typ string, d any) { hub.Publish(typ, d) }})
+			Publish:    func(typ string, d any) { hub.Publish(typ, d) },
+			ChatLimits: func(ctx context.Context) (map[string]int64, error) { return st.ChatLimits(ctx, time.Now()) }})
 	}
 	app, err := vicentApp(*vicentPorts, vm)
 	if err != nil {
@@ -582,6 +583,26 @@ func up(args []string) error {
 			}}
 		apiSrv.Bridge, orchestrator.Vicent = bridge, bridge
 		go bridge.StartTunnels(ctx)
+		// The CLIs for Vicent: checked every few seconds (accounts), and at
+		// once when a reply reaches a usage limit.
+		go bridge.RunCLIs(ctx, 5*time.Second)
+		go func() {
+			_, _, ch, cancel := hub.Subscribe(0)
+			defer cancel()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case e, ok := <-ch:
+					if !ok {
+						return
+					}
+					if e.Type == chat.EventLimit {
+						bridge.CLIsChanged()
+					}
+				}
+			}
+		}()
 	}
 	handler := apiSrv.Handler()
 	webHandler := auth.Wrap(handler, web.HandlerFrames(pv.frames))

@@ -72,8 +72,14 @@ func TestAppSecretsAccepted(t *testing.T) {
 	if _, err := readAppSecrets(strings.NewReader("VICENT_EMBED_SECRET=x\nANTHROPIC_API_KEY=y\n")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readAppSecrets(strings.NewReader("OPENAI_API_KEY=x\n")); err == nil {
-		t.Fatal("an app took another CLI's key")
+	// Every CLI Vicent works with; nothing else.
+	if _, err := readAppSecrets(strings.NewReader("OPENAI_API_KEY=x\nGEMINI_API_KEY=y\nCLAUDE_CODE_OAUTH_TOKEN=z\n")); err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range []string{"GH_TOKEN=x\n", "BRINE_MCP_TOKEN=x\n", "PATH=/tmp\n"} {
+		if _, err := readAppSecrets(strings.NewReader(l)); err == nil {
+			t.Fatalf("an app took %q", l)
+		}
 	}
 	// The sessions' list is untouched.
 	if _, err := readSecrets(strings.NewReader("VICENT_EMBED_SECRET=x\n")); err == nil {

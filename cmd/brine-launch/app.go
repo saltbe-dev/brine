@@ -36,11 +36,13 @@ var appRunDir = "/tmp/brine-app"
 // chromePath is the image's Chrome (image/Dockerfile).
 const chromePath = "/opt/chrome-headless-shell/chrome"
 
-// appSecrets are what an app may receive on stdin: the Claude account and
-// the embed secret, which becomes a file.
+// appSecrets are what an app may receive on stdin: the CLIs' tokens and
+// keys (internal/vicent, clis.go) and the embed secret, which becomes a file.
 var appSecrets = map[string]bool{
 	"CLAUDE_CODE_OAUTH_TOKEN": true,
 	"ANTHROPIC_API_KEY":       true,
+	"OPENAI_API_KEY":          true,
+	"GEMINI_API_KEY":          true,
 	"VICENT_EMBED_SECRET":     true,
 }
 

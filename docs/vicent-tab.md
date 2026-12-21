@@ -56,8 +56,8 @@ presentation. Updates are offered in Settings → Storage and never applied on t
 - `<data>/apps/vicent/home` is its home (`/home/brine`); projects live in
   `/home/brine/vicent`. The binary, `ffmpeg` and `ffprobe` are mounted read-only in
   `/opt/vicent/bin`, which is put first on `PATH`. Without them Vicent works, without video.
-- It uses the Claude account connected in Brine (the same mounts and token as a Claude
-  session). Without one the tab offers **Open Accounts**.
+- It uses the accounts connected in Brine, of every CLI it works with (see "Accounts and
+  models"). Without any the tab offers **Open Accounts**.
 - `brine-launch app start` runs `vicent up` with `VICENT_EMBEDDED=1`,
   `VICENT_DATA_DIR=/home/brine/vicent`, `VICENT_LISTEN=127.0.0.1:7633`,
   `VICENT_PREVIEW_LISTEN=127.0.0.1:7634`, `VICENT_EMBED_SECRET_FILE`, and the image's
@@ -125,11 +125,39 @@ never through Cloudflare Tunnel, which publishes one address: the tab says so.
   answering) also post `{brinePreview:{state}}` to Brine, as they do in a session's preview:
   Brine's channel with itself, not Vicent's, and only a hint to refresh the link or the
   state.
-- States: preparing (first time), resuming, no Claude account, not enough memory, stopped
+- States: preparing (first time), resuming, no account, not enough memory, stopped
   responding (**Restart Vicent**), old session image, view-only device, unavailable address.
 - Settings → Storage shows its sizes and version, **Update**, **Remove the app** (projects
   stay) and **Remove the app and its projects** (confirmed), and whether it is in the menu.
   The presentation also has **Hide Vicent from the menu**.
+
+## Accounts and models
+
+The person chooses the CLI and its model inside Vicent, among the connected ones.
+
+- Credentials, as for a session, never through the page, a log or a project's dev server:
+  - Sign-in folders, always mounted (empty when not signed in): Codex's at
+    `/home/brine/.codex`, Antigravity's keyring at `/home/brine/.local/share/keyrings` (agy
+    reads it through `brine-keyring`). A sign-in or a removal reaches the running Vicent at
+    once.
+  - Pasted tokens and keys, on `brine-launch app start`'s stdin, into Vicent's environment:
+    `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` (Codex with a key:
+    Codex reads it only after `codex login --with-api-key`, in a `CODEX_HOME` of Vicent's
+    own, never the mounted folder), `GEMINI_API_KEY` (Gemini CLI's, else Antigravity's).
+    Vicent passes them only to the CLIs it runs: never to a project's dev server or its
+    page.
+  - When those change, Brine starts Vicent again (the process only; the container and its
+    projects stay) once Vicent is not at work (`/healthz`) and nobody used it for a minute;
+    a paused or stopped Vicent gets them when it next starts. With no account left, Vicent
+    stops and the tab asks for one.
+- `PUT /api/brine/clis` `{"clis":[{"id","name","connected","limited","resets_at",
+  "models":[{"id","name"}]}]}`: ids `claude`, `codex`, `gemini`, `antigravity`, always all
+  four, in that order. `connected` only once the running Vicent has the credentials;
+  `limited` and `resets_at` (unix ms, 0 unknown) as Brine's chat last saw them; models are
+  aliases (`default` leaves it to the CLI; Claude Code: `fable`, `opus`, `sonnet`, `haiku`).
+  Sent when Vicent is ready, after each start of it, and when the list changes (checked every
+  5 s, and at once when a chat reply reaches a limit). 404: an older Vicent; not sent again
+  until the list changes. No secret is ever in it.
 
 ## ffmpeg
 

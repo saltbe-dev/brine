@@ -207,7 +207,7 @@ export function stepStates(steps: readonly string[], now: string | null): ("done
 export function startText(state: string): string {
   switch (state) {
     case "no-account":
-      return "Vicent works with the Claude account connected in Brine. Connect it in Settings → Accounts, then try again.";
+      return "Vicent works with the accounts connected in Brine: Claude Code, Codex, Gemini CLI or Antigravity. Connect one in Settings → Accounts, then try again.";
     case "no-memory":
       return "This computer does not have enough free memory to start Vicent right now. Close some sessions or apps, then try again.";
     case "old-image":

@@ -192,8 +192,8 @@ export function vicentMessage(state: string): {
       return { title: "", text: "", wait: true };
     case "no-account":
       return {
-        title: "Connect your Claude account",
-        text: "Vicent works with the Claude account connected in Brine. Connect it in Settings → Accounts, then come back.",
+        title: "Connect an account",
+        text: "Vicent works with the accounts connected in Brine: Claude Code, Codex, Gemini CLI or Antigravity. Connect one in Settings → Accounts, then come back.",
         action: "accounts",
       };
     case "no-memory":
