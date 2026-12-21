@@ -28,12 +28,13 @@ the presentation without the button.
    throwaway container (the same path `brine update` uses): the token goes only to GitHub's
    API, never to a download's redirect, a log or the browser. With no release it can reach,
    the page says **Coming soon**.
-2. It downloads `vicent_<version>_linux_<amd64|arm64>.tar.gz` (the computer's CPU) and
+2. It downloads `vicent_<version>_linux_<amd64|arm64>.tar.gz` (the computer's CPU; the
+   version without the tag's "v": tag `v0.1.0` → `vicent_0.1.0_linux_amd64.tar.gz`) and
    `SHA256SUMS`, checks the archive's SHA-256, and extracts into a temporary folder next to
    the app. Paths that are absolute, climb out, are links or special files are refused;
    `vicent` must be a 64-bit Linux executable for that CPU. Limits: 1 GiB archive, 512 MiB a
    file.
-3. Each file is renamed into `<data>/apps/vicent/` (`vicent`, `VERSION`, and `ffmpeg`,
+3. Each file at the archive's root is renamed into `<data>/apps/vicent/` (`vicent`, `VERSION`, and `ffmpeg`,
    `ffprobe` when the release has them). A cut download, a wrong checksum or **Cancel** leave
    no half files; leftovers of a stopped Brine are removed at start.
 4. Progress is real (bytes, events), the job goes on when the tab is left, and Vicent opens
@@ -50,16 +51,23 @@ presentation. Updates are offered in Settings → Storage and never applied on t
   start.
 - `<data>/apps/vicent/home` is its home (`/home/brine`); projects live in
   `/home/brine/vicent`. The binary, `ffmpeg` and `ffprobe` are mounted read-only in
-  `/opt/vicent/bin`, which is put first on `PATH`.
+  `/opt/vicent/bin`, which is put first on `PATH`. Without them Vicent works, without video.
 - It uses the Claude account connected in Brine (the same mounts and token as a Claude
   session). Without one the tab offers **Open Accounts**.
 - `brine-launch app start` runs `vicent up` with `VICENT_EMBEDDED=1`,
   `VICENT_DATA_DIR=/home/brine/vicent`, `VICENT_LISTEN=127.0.0.1:7633`,
-  `VICENT_PREVIEW_LISTEN=127.0.0.1:7634` and `VICENT_EMBED_SECRET_FILE` (a new 0600 file).
-  The secret is new for every run, reaches the container on stdin, and is kept by Brine in
-  `<data>/apps/vicent/run/embed.secret` (0600) so a Brine restart finds the same run.
-- It pauses after 15 idle minutes and resumes when the tab opens. "Idle" means no `claude`,
-  `ffmpeg` or `ffprobe` process and under 5% CPU; when that cannot be read, it is busy. It
+  `VICENT_PREVIEW_LISTEN=127.0.0.1:7634` and `VICENT_EMBED_SECRET_FILE`.
+- The secret is new for every start and restart. It reaches the container on
+  brine-launch's stdin, never in the container's configuration (`inspect`), an argument or
+  an environment variable, and becomes a new 0600 file in `/tmp/brine-app` (the container's
+  tmpfs, a 0700 folder of Vicent's own user). Vicent reads it when it starts and deletes it
+  before it opens a port or runs any project code. Brine keeps its copy outside the
+  container, in `<data>/apps/vicent/run/embed.secret` (0600), so a Brine restart finds the
+  same run; it never needs the file in the container again.
+- It pauses after 15 idle minutes and resumes when the tab opens, never while Vicent is at
+  work: `GET /healthz` answers `{"ok":true,"busy":bool}`, and `busy` decides. A Vicent that
+  does not send `busy` is judged from outside: no `claude`, `ffmpeg` or `ffprobe` process
+  and under 5% CPU; when that cannot be read, it is busy. It
   survives Brine restarts and `brine update`; after an update it is recreated (with the
   same home) once it is idle.
 
@@ -78,6 +86,15 @@ never through Cloudflare Tunnel, which publishes one address: the tab says so.
   never pass.
 - Answers may be framed only by Brine (interface) or by the interface (frames):
   `frame-ancestors` is set, `X-Frame-Options` removed.
+- The interface port takes only requests with `Sec-Fetch-Site: same-origin` (and, with an
+  `Origin`, its own), so a project's page on the frames port, which is the same site, cannot
+  reach it, not even with a navigation or an image. The one exception is Brine's frame
+  opening the one-time link at `/__brine/enter`, which then moves on from the interface's
+  own origin. WebSocket handshakes there need the interface's own `Origin` (and
+  `same-origin` when they carry `Sec-Fetch-Site`); SSE is a request like the others. A
+  browser that sends no `Sec-Fetch-Site` cannot open Vicent.
+- The frames port takes its own origin, the interface's, and same-site requests without an
+  `Origin` (a frame's navigation carries none); never another host.
 - SSE, WebSocket, Range and large uploads pass as they are.
 
 ## The tab
@@ -86,6 +103,10 @@ never through Cloudflare Tunnel, which publishes one address: the tab says so.
   reload. Brine's address carries the path inside Vicent (`/vicent/projects/p-1`), so reload,
   back and forward work. Messages are only `{vicent:"ready"}`, `{vicent:"route", path}` from
   Vicent, checked against the frame's window and origin, and `{brine:"route", path}` to it.
+  Brine's own pages shown in the frame (a link that expired, Vicent starting or not
+  answering) also post `{brinePreview:{state}}` to Brine, as they do in a session's preview:
+  Brine's channel with itself, not Vicent's, and only a hint to refresh the link or the
+  state.
 - States: preparing (first time), resuming, no Claude account, not enough memory, stopped
   responding (**Restart Vicent**), old session image, view-only device, unavailable address.
 - Settings → Storage shows its sizes and version, **Update**, **Remove the app** (projects
