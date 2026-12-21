@@ -61,9 +61,20 @@ type Project struct {
 
 // Run is an ask.
 type Run struct {
-	ID    string `json:"id"`
-	State string `json:"state"`
-	Reply string `json:"reply,omitempty"`
+	ID       string `json:"id"`
+	State    string `json:"state"`
+	Reply    string `json:"reply,omitempty"`
+	CLI      string `json:"cli,omitempty"`
+	ResetsAt int64  `json:"resets_at,omitempty"`
+}
+
+// SetRun sets a project's run, as Vicent's own work would.
+func (s *Server) SetRun(id string, r Run) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if p, ok := s.projects[id]; ok {
+		p.Run = &r
+	}
 }
 
 // Server answers /api/brine.

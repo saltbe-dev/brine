@@ -43,17 +43,20 @@ var cliSecrets = map[string][]string{
 // its newest model, as Brine's own settings offer (internal/accounts);
 // "default" leaves the choice to the CLI.
 var cliModels = map[string][]Model{
-	"claude": {{"default", "Default"}, {"fable", "Fable"}, {"opus", "Opus"}, {"sonnet", "Sonnet"}, {"haiku", "Haiku"}},
+	"claude": {{"default", "Default", false}, {"fable", "Fable", false}, {"opus", "Opus", false}, {"sonnet", "Sonnet", false}, {"haiku", "Haiku", true}},
 }
 
 // credsQuiet is how long nobody must have used Vicent before it starts
 // again for new credentials.
 var credsQuiet = time.Minute
 
-// Model is one model of a CLI.
+// Model is one model of a CLI. Cheap marks the CLI's cheap one, which
+// Vicent uses for looks and repairs (at most one per CLI; none when Brine
+// knows none).
 type Model struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Cheap bool   `json:"cheap,omitempty"`
 }
 
 // CLI is one entry of PUT /api/brine/clis.
@@ -207,7 +210,7 @@ func (m *Manager) CLIs(ctx context.Context) []CLI {
 	for _, id := range VicentCLIs {
 		c := CLI{ID: id, Name: cliNames[id], Models: cliModels[id]}
 		if c.Models == nil {
-			c.Models = []Model{{"default", "Default"}}
+			c.Models = []Model{{"default", "Default", false}}
 		}
 		// Connected once the running Vicent has its credentials.
 		c.Connected = m.cfg.Creds == nil || (m.cfg.Creds.Connected(ctx, id) && eff[id])

@@ -50,11 +50,12 @@ type Reference struct {
 
 // RefHooks reach the repositories (cmd/brine).
 type RefHooks struct {
-	// Repo finds a source's repository on this computer (cloning a GitHub
-	// one, once), and its name.
-	Repo func(ctx context.Context, s RefSource) (path, name string, err error)
+	// Repo finds a source's repository on this computer, its name and the
+	// ref to send ("" for HEAD). A GitHub one that is not a project is
+	// cloned once and fetched each time, with its account.
+	Repo func(ctx context.Context, s RefSource) (path, name, rev string, err error)
 	// Bundle writes the reference's bundle to out (gitx.Reference).
-	Bundle func(ctx context.Context, repo, out string, max int64) (commit string, err error)
+	Bundle func(ctx context.Context, repo, rev, out string, max int64) (commit string, err error)
 	// Find is the id of Brine's project with that name or id.
 	Find func(ctx context.Context, name string) (id string, ok bool)
 }
@@ -147,7 +148,7 @@ func (b *Bridge) AddReference(ctx context.Context, project string, s RefSource, 
 	if !known && n >= MaxReferences {
 		return r, fmt.Errorf("a project has at most %d references", MaxReferences)
 	}
-	repo, name, err := b.Refs.Repo(ctx, s)
+	repo, name, rev, err := b.Refs.Repo(ctx, s)
 	if err != nil {
 		return r, err
 	}
@@ -157,7 +158,7 @@ func (b *Bridge) AddReference(ctx context.Context, project string, s RefSource, 
 	}
 	defer os.RemoveAll(tmp)
 	out := filepath.Join(tmp, "ref.bundle")
-	commit, err := b.Refs.Bundle(ctx, repo, out, MaxReference)
+	commit, err := b.Refs.Bundle(ctx, repo, rev, out, MaxReference)
 	if err != nil {
 		return r, err
 	}

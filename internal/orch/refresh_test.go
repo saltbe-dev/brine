@@ -326,3 +326,31 @@ func TestFetchTracking(t *testing.T) {
 		t.Fatalf("bad branch: %v", err)
 	}
 }
+
+// A clone that is not a project (a reference for Vicent): its default
+// branch's tracking ref follows GitHub, with the account it was cloned with.
+func TestFetchClone(t *testing.T) {
+	ctx := context.Background()
+	w := newRefreshWorld(t, t.TempDir())
+	be := &shFake{fake: &fake{state: map[string]env.Container{}, specs: map[string]env.Spec{}}}
+	g := &GitHubRepos{Backend: be, Image: "brine-base:dev", Instance: "i-test", GitHub: signIns(func() bool { return true }),
+		Dir:        filepath.Join(t.TempDir(), "repos"),
+		testRemote: &env.Mount{Source: w.remote, Target: "/remote"}}
+	dest := g.Path("octo/site")
+	_ = os.MkdirAll(filepath.Dir(dest), 0o700)
+	testGit(t, filepath.Dir(dest), "clone", "-q", w.remote, dest)
+	testGit(t, dest, "remote", "set-url", "origin", "https://github.com/octo/site.git")
+	old := testGit(t, dest, "rev-parse", "HEAD")
+	head := w.push(t, "a.txt", "two")
+
+	dir, ref, err := g.FetchClone(ctx, "acct1", "octo/site")
+	if err != nil || dir != dest || ref != "refs/remotes/origin/main" {
+		t.Fatalf("%q %q %v", dir, ref, err)
+	}
+	if testGit(t, dest, "rev-parse", ref) != head || testGit(t, dest, "rev-parse", "HEAD") != old {
+		t.Fatal("not fetched, or the folder moved")
+	}
+	if !slices.ContainsFunc(be.spec.Mounts, func(m env.Mount) bool { return m.Source == "/gh/acct1" }) {
+		t.Fatalf("not the account's sign-in: %+v", be.spec.Mounts)
+	}
+}

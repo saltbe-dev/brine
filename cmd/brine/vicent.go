@@ -103,7 +103,8 @@ func vicentApp(spec string, vm *vicent.Manager) (*preview.App, error) {
 
 // referenceHooks reach the repositories sent to Vicent as references: one of
 // Brine's projects (its folder), or a GitHub repository (cloned once, with
-// its account, where Brine keeps them; not made a project).
+// its account, where Brine keeps them, and fetched each time; not made a
+// project).
 func referenceHooks(m *session.Manager, gh *orch.GitHubRepos) vicent.RefHooks {
 	project := func(ctx context.Context, match func(store.Project) bool) (store.Project, bool) {
 		ps, err := m.Projects(ctx)
@@ -118,19 +119,20 @@ func referenceHooks(m *session.Manager, gh *orch.GitHubRepos) vicent.RefHooks {
 		return store.Project{}, false
 	}
 	return vicent.RefHooks{
-		Repo: func(ctx context.Context, s vicent.RefSource) (string, string, error) {
+		Repo: func(ctx context.Context, s vicent.RefSource) (string, string, string, error) {
 			if s.Kind == "project" {
 				p, ok := project(ctx, func(p store.Project) bool { return p.ID == s.ID })
 				if !ok {
-					return "", "", fmt.Errorf("no project %s in Brine", s.ID)
+					return "", "", "", fmt.Errorf("no project %s in Brine", s.ID)
 				}
-				return p.HostPath, p.Name, nil
+				return p.HostPath, p.Name, "", nil
 			}
 			if p, ok := project(ctx, func(p store.Project) bool { return p.HostPath == gh.Path(s.ID) }); ok {
-				return p.HostPath, p.Name, nil
+				return p.HostPath, p.Name, "", nil
 			}
-			path, err := gh.Clone(ctx, s.Account, s.ID)
-			return path, s.ID, err
+			// Not a project: GitHub's latest, read with the account.
+			path, ref, err := gh.FetchClone(ctx, s.Account, s.ID)
+			return path, s.ID, ref, err
 		},
 		Bundle: gitx.New().Reference,
 		Find: func(ctx context.Context, name string) (string, bool) {

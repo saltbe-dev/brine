@@ -43,7 +43,7 @@ func TestReference(t *testing.T) {
 	refsBefore, objBefore := git(repo, "show-ref"), git(repo, "count-objects")
 
 	out := filepath.Join(t.TempDir(), "ref.bundle")
-	got, err := New().Reference(ctx, repo, out, 10<<20)
+	got, err := New().Reference(ctx, repo, "", out, 10<<20)
 	if err != nil || got != head {
 		t.Fatalf("%q %v", got, err)
 	}
@@ -62,15 +62,25 @@ func TestReference(t *testing.T) {
 		t.Fatal("not one commit of HEAD")
 	}
 
-	if _, err := New().Reference(ctx, repo, out, 10); !errors.Is(err, ErrReferenceTooLarge) {
+	if _, err := New().Reference(ctx, repo, "", out, 10); !errors.Is(err, ErrReferenceTooLarge) {
 		t.Fatalf("cap: %v", err)
 	}
 	if _, err := os.Stat(out); err == nil {
 		t.Fatal("an oversize bundle was left")
 	}
+	// Another ref than HEAD, and nothing that is not one.
+	git(repo, "branch", "-q", "other", "HEAD")
+	if got, err := New().Reference(ctx, repo, "refs/heads/other", out, 10<<20); err != nil || got != head {
+		t.Fatalf("ref: %q %v", got, err)
+	}
+	for _, rev := range []string{"--output=/tmp/x", "main~1", "@{-1}"} {
+		if _, err := New().Reference(ctx, repo, rev, out, 10<<20); err == nil {
+			t.Errorf("%q taken", rev)
+		}
+	}
 	empty := t.TempDir()
 	git(empty, "init", "-q")
-	if _, err := New().Reference(ctx, empty, out, 10<<20); err == nil {
+	if _, err := New().Reference(ctx, empty, "", out, 10<<20); err == nil {
 		t.Fatal("a repository without commits")
 	}
 }

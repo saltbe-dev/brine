@@ -857,6 +857,21 @@ func (b *Bridge) State(ctx context.Context, sessionName string) (ProjectState, e
 	return c.project(ctx, l.Project)
 }
 
+// RunOf is Vicent's work on a project, when Vicent runs (it is not woken),
+// or nil.
+func (b *Bridge) RunOf(ctx context.Context, project string) *RunState {
+	if b.M.getState() != StateReady || !projectIDRe.MatchString(project) {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	st, err := b.client().project(ctx, project)
+	if err != nil {
+		return nil
+	}
+	return st.Run
+}
+
 // AddScreen adds (or finds) the screen at path in the session's project.
 func (b *Bridge) AddScreen(ctx context.Context, sessionName, name, path, by string) (f FrameState, err error) {
 	x, l, c, err := b.sessionProject(ctx, sessionName)

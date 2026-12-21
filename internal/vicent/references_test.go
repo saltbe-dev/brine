@@ -12,6 +12,7 @@ import (
 
 	"github.com/LucasUltremare/brine/internal/gitx"
 	"github.com/LucasUltremare/brine/internal/store"
+	"github.com/LucasUltremare/brine/internal/vicent/fakebridge"
 )
 
 func TestBridgeReferences(t *testing.T) {
@@ -34,12 +35,12 @@ func TestBridgeReferences(t *testing.T) {
 	h.git(repo, "commit", "-q", "-m", "one")
 	asked := []RefSource{}
 	h.b.Refs = RefHooks{
-		Repo: func(_ context.Context, s RefSource) (string, string, error) {
+		Repo: func(_ context.Context, s RefSource) (string, string, string, error) {
 			asked = append(asked, s)
 			if s.Kind == "project" && s.ID == "proj1" {
-				return repo, "site", nil
+				return repo, "site", "", nil
 			}
-			return "", "", errors.New("not here")
+			return "", "", "", errors.New("not here")
 		},
 		Bundle: gitx.New().Reference,
 		Find: func(_ context.Context, name string) (string, bool) {
@@ -123,5 +124,34 @@ func TestBridgeReferences(t *testing.T) {
 	}
 	if !slices.ContainsFunc(h.audit, func(e store.AuditEntry) bool { return e.Action == "vicent_reference" }) {
 		t.Fatal("not audited")
+	}
+}
+
+// Vicent's run stopped at a usage limit: the bridge says so, and when it
+// comes back.
+func TestBridgeRunAtLimit(t *testing.T) {
+	ctx := context.Background()
+	h := newBridgeHarness(t)
+	h.session("web")
+	o, err := h.b.Open(ctx, OpenRequest{Session: "web", Paths: []string{"/"}, Settings: "no", By: "owner"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.b.StopTunnel(o.Project)
+	h.v.SetRun(o.Project, fakebridge.Run{ID: "r1", State: "limit", CLI: "codex", ResetsAt: 1797880850000})
+	st, err := h.b.State(ctx, "web")
+	if err != nil || st.Run == nil || st.Run.Said != "Codex reached its usage limit, so Vicent stopped this work. It works again at 19:20 UTC, Dec 21. Vicent can go on with another connected account, chosen in Vicent." {
+		t.Fatalf("%+v %v", st.Run, err)
+	}
+	if r := h.b.RunOf(ctx, o.Project); r == nil || r.State != "limit" || r.ResetsAt != 1797880850000 {
+		t.Fatalf("RunOf %+v", r)
+	}
+	h.v.SetRun(o.Project, fakebridge.Run{ID: "r2", State: "limit"})
+	if st, _ := h.b.State(ctx, "web"); !strings.Contains(st.Run.Said, "The account Vicent uses") || !strings.Contains(st.Run.Said, "not known") {
+		t.Fatalf("%q", st.Run.Said)
+	}
+	h.v.SetRun(o.Project, fakebridge.Run{ID: "r3", State: "done"})
+	if st, _ := h.b.State(ctx, "web"); st.Run.Said != "" {
+		t.Fatal("said for a run that is not at a limit")
 	}
 }

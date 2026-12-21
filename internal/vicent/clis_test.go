@@ -65,6 +65,20 @@ func TestVicentAccounts(t *testing.T) {
 	if len(list[0].Models) < 2 || list[0].Models[0].ID != "default" || len(list[2].Models) != 1 {
 		t.Fatalf("models %+v", list)
 	}
+	for _, c := range list {
+		cheap := 0
+		for _, m := range c.Models {
+			if m.Cheap {
+				cheap++
+			}
+		}
+		if cheap > 1 || (c.ID == "claude" && cheap != 1) {
+			t.Fatalf("%s: %d cheap models", c.ID, cheap)
+		}
+	}
+	if !strings.Contains(string(mustJSON(list)), `"id":"haiku","name":"Haiku","cheap":true`) {
+		t.Fatal("cheap not sent")
+	}
 	b, _ := json.Marshal(list)
 	if strings.Contains(string(b), "gem-1") || strings.Contains(string(b), "tok-123") {
 		t.Fatal("a secret in the list")
@@ -165,3 +179,5 @@ func TestVicentHearsTheCLIs(t *testing.T) {
 		t.Fatal("sent again with nothing changed")
 	}
 }
+
+func mustJSON(v any) []byte { b, _ := json.Marshal(v); return b }

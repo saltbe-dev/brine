@@ -45,11 +45,17 @@ func secretName(p string) bool {
 }
 
 // Reference writes to out a bundle of one commit, without parents, of the
-// tracked files at repo's HEAD, less secretName's and submodules; its
-// branch is refs/heads/main. It answers HEAD's commit. The repository is
+// tracked files at rev (HEAD when ""), less secretName's and submodules; its
+// branch is refs/heads/main. It answers rev's commit. The repository is
 // only read: the work happens in a throwaway one that borrows its objects.
-func (g Git) Reference(ctx context.Context, repo, out string, max int64) (string, error) {
-	head, err := g.git(ctx, 15*time.Second, "-C", repo, "rev-parse", "--verify", "HEAD^{commit}")
+func (g Git) Reference(ctx context.Context, repo, rev, out string, max int64) (string, error) {
+	if rev == "" {
+		rev = "HEAD"
+	}
+	if rev != "HEAD" && !strings.HasPrefix(rev, "refs/") {
+		return "", fmt.Errorf("invalid ref %q", rev)
+	}
+	head, err := g.git(ctx, 15*time.Second, "-C", repo, "rev-parse", "--verify", "--end-of-options", rev+"^{commit}")
 	if err != nil || !ValidCommit(head) {
 		return "", errors.New("the repository has no commit")
 	}

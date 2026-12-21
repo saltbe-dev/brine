@@ -217,11 +217,39 @@ type ProjectState struct {
 		Deletions int `json:"deletions"`
 	} `json:"unsent"`
 	Frames []FrameState `json:"frames"`
-	Run    *struct {
-		ID    string `json:"id"`
-		State string `json:"state"`
-		Reply string `json:"reply,omitempty"`
-	} `json:"run,omitempty"`
+	Run    *RunState    `json:"run,omitempty"`
+}
+
+// RunState is Vicent's work on a project. State "limit": the CLI it used
+// reached its usage limit; CLI is which, ResetsAt when it works again
+// (unix ms, 0 unknown). Said is that in plain words, from Brine.
+type RunState struct {
+	ID       string `json:"id"`
+	State    string `json:"state"`
+	Reply    string `json:"reply,omitempty"`
+	CLI      string `json:"cli,omitempty"`
+	ResetsAt int64  `json:"resets_at,omitempty"`
+	Said     string `json:"said,omitempty"`
+}
+
+// words says a run at a usage limit in plain words ("" otherwise); times
+// in UTC.
+func (r *RunState) words() string {
+	if r == nil || r.State != "limit" {
+		return ""
+	}
+	who := cliNames[r.CLI]
+	if who == "" {
+		who = "The account Vicent uses"
+	}
+	s := who + " reached its usage limit, so Vicent stopped this work."
+	if r.ResetsAt > 0 {
+		t := time.UnixMilli(r.ResetsAt).UTC()
+		s += " It works again at " + t.Format("15:04 UTC, Jan 2") + "."
+	} else {
+		s += " When it works again is not known."
+	}
+	return s + " Vicent can go on with another connected account, chosen in Vicent."
 }
 
 // FrameState is a screen in a project.
@@ -234,9 +262,13 @@ type FrameState struct {
 	Reason string `json:"reason,omitempty"`
 }
 
-func (c *client) project(ctx context.Context, id string) (ProjectState, error) {
-	var p ProjectState
-	_, err := c.call(ctx, "GET", "/api/brine/projects/"+id, nil, &p, 200)
+func (c *client) project(ctx context.Context, id string) (p ProjectState, err error) {
+	defer func() {
+		if p.Run != nil {
+			p.Run.Said = p.Run.words()
+		}
+	}()
+	_, err = c.call(ctx, "GET", "/api/brine/projects/"+id, nil, &p, 200)
 	return p, err
 }
 

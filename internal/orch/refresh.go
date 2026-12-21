@@ -260,11 +260,21 @@ func (g *GitHubRepos) FetchTracking(ctx context.Context, project, dir, branch st
 
 // fetchAsGitHub is fetchBranch with the GitHub sign-in, in a container.
 func (g *GitHubRepos) fetchAsGitHub(ctx context.Context, project, dir, remote, branch, have, tracking string, hostErr error) error {
-	spec := "+refs/heads/" + branch + ":" + tracking
-	url, safe, mounts, ok := g.source(remote)
+	_, _, _, ok := g.source(remote)
 	login, err := g.signInFor(ctx, project, ok, hostErr)
 	if err != nil {
 		return err
+	}
+	return g.fetchWith(ctx, login, dir, remote, branch, have, tracking)
+}
+
+// fetchWith fetches branch into tracking in dir, in a container with the
+// GitHub sign-in folder login, through a bundle.
+func (g *GitHubRepos) fetchWith(ctx context.Context, login, dir, remote, branch, have, tracking string) error {
+	spec := "+refs/heads/" + branch + ":" + tracking
+	url, safe, mounts, ok := g.source(remote)
+	if !ok {
+		return fmt.Errorf("%s is not on GitHub", remote)
 	}
 	// Next to the clones: a folder the container runtime can mount.
 	if err := os.MkdirAll(g.Dir, 0o700); err != nil {
@@ -291,4 +301,43 @@ func (g *GitHubRepos) fetchAsGitHub(ctx context.Context, project, dir, remote, b
 	}
 	_, err = folderGit(ctx, 5*time.Minute, dir, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", bundle, spec)
 	return err
+}
+
+// FetchClone brings a clone made by Clone that is not a project up to date
+// with GitHub, read with account: only its default branch's tracking ref
+// moves (nobody works in it). It answers the folder and that ref.
+func (g *GitHubRepos) FetchClone(ctx context.Context, account, full string) (dir, ref string, err error) {
+	dir, err = g.Clone(ctx, account, full)
+	if err != nil {
+		return "", "", err
+	}
+	branch := ""
+	if h, err := folderGit(ctx, 30*time.Second, dir, "symbolic-ref", "refs/remotes/origin/HEAD"); err == nil {
+		branch = strings.TrimPrefix(h, "refs/remotes/origin/")
+	}
+	if !validBranch(branch) {
+		if branch, err = folderGit(ctx, 30*time.Second, dir, "symbolic-ref", "--short", "HEAD"); err != nil || !validBranch(branch) {
+			return "", "", fmt.Errorf("the clone of %s has no branch to read", full)
+		}
+	}
+	ref = "refs/remotes/origin/" + branch
+	have, err := folderGit(ctx, 30*time.Second, dir, "rev-parse", "--verify", ref)
+	if err != nil {
+		have, err = folderGit(ctx, 30*time.Second, dir, "rev-parse", "--verify", "refs/heads/"+branch)
+		if err != nil {
+			return "", "", err
+		}
+	}
+	remote, err := folderGit(ctx, 30*time.Second, dir, "remote", "get-url", "origin")
+	if err != nil {
+		return "", "", err
+	}
+	login, err := g.GitHub.dir(ctx, "", account)
+	if err != nil {
+		return "", "", err
+	}
+	if err := g.fetchWith(ctx, login, dir, remote, branch, have, ref); err != nil {
+		return "", "", err
+	}
+	return dir, ref, nil
 }
