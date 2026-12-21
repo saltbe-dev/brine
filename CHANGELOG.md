@@ -3,7 +3,7 @@
 Brine's notable changes. Versions are tagged when a release is made; until then the next
 version is listed as unreleased.
 
-## Unreleased
+## 0.7.0 (2026-12-21)
 
 - **Vicent.** A new **Vicent** tab brings Saltbe's creative copilot (screen design, photos and
   video, by talking and pointing) into Brine, on a computer or a phone. Nothing is downloaded
@@ -12,7 +12,8 @@ version is listed as unreleased.
   pauses when idle and comes back where you left it. Update or remove it (with or without its
   projects) in **Settings → Storage**, where you can also hide it from the menu. It works on
   this computer, the local network and Tailscale, not through Cloudflare Tunnel. See
-  docs/vicent-tab.md.
+  docs/vicent-tab.md. Vicent itself is still in private preview: until its first public release
+  the tab introduces it and says **Coming soon**.
 
 ## 0.6.1 (2026-12-18)
 
