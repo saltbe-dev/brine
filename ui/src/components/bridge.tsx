@@ -677,17 +677,27 @@ export function ProjectBar({ onError }: { onError: (m: string) => void }) {
     setAsked(false);
     if (!project) return;
     let live = true;
+    let next: ReturnType<typeof setTimeout> | undefined;
+    // Every 3 s while the tunnel is still coming up (after Open or Bring
+    // back), else every 30 s: Vicent's run may reach a usage limit, or come
+    // back from one.
     const read = () =>
       api
         .bridgeInfo(project)
-        .then((i) => live && setInfo(i))
-        .catch(() => {});
+        .then(
+          (i) => {
+            if (!live) return;
+            setInfo(i);
+            next = setTimeout(() => void read(), i.tunnel.up ? 30_000 : 3_000);
+          },
+          () => {
+            if (live) next = setTimeout(() => void read(), 30_000);
+          },
+        );
     void read();
-    // Vicent's run may reach a usage limit, or come back from one.
-    const every = setInterval(() => void read(), 30_000);
     return () => {
       live = false;
-      clearInterval(every);
+      clearTimeout(next);
     };
   }, [project]);
   if (!project || !info) return null;
