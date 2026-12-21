@@ -1,12 +1,14 @@
 package main
 
 import (
+	"fmt"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/LucasUltremare/brine/internal/netx"
 	"github.com/LucasUltremare/brine/internal/preview"
+	"github.com/LucasUltremare/brine/internal/vicent"
 )
 
 func TestPreviewFrames(t *testing.T) {
@@ -30,10 +32,10 @@ func TestPreviewFrames(t *testing.T) {
 			t.Errorf("%s: %q, want %q", host, got, want)
 		}
 	}
-	if _, err := startPreview("80", "127.0.0.1", nil, nil, nil, nil, nil); err == nil {
+	if _, err := startPreview("80", "127.0.0.1", nil, nil, nil, nil, nil, nil); err == nil {
 		t.Error("a privileged first port was accepted")
 	}
-	if p, err := startPreview("off", "127.0.0.1", nil, nil, nil, nil, nil); err != nil || p.svc != nil {
+	if p, err := startPreview("off", "127.0.0.1", nil, nil, nil, nil, nil, nil); err != nil || p.svc != nil {
 		t.Error("off is not off")
 	}
 }
@@ -63,5 +65,28 @@ func TestUIOriginFor(t *testing.T) {
 	plain := []netx.Address{{Kind: "tailscale", URL: "http://box.tail1.ts.net:7433"}}
 	if got := uiOriginFor(plain, "http", "box"); got != "http://box:7433" {
 		t.Errorf("short name: %q", got)
+	}
+}
+
+func TestVicentApp(t *testing.T) {
+	if a, err := vicentApp("off", nil); a != nil || err != nil {
+		t.Fatal("off is not off")
+	}
+	if _, err := vicentApp("80", &vicent.Manager{}); err == nil {
+		t.Fatal("a privileged port was accepted")
+	}
+	a, err := vicentApp("7436", &vicent.Manager{})
+	if err != nil || a.UIPort != 7436 || a.FramesPort != 7437 || a.UICPort != 7633 || a.FramesCPort != 7634 ||
+		a.Headers.Secret != "X-Vicent-Embed" || a.HeaderPrefix != "X-Vicent-" {
+		t.Fatalf("%+v %v", a, err)
+	}
+	p := &previewSetup{svc: preview.New(preview.Config{Ports: []int{7440}}), app: a}
+	defer p.svc.Close()
+	if got := fmt.Sprint(p.ports()); got != "[7440 7436 7437]" {
+		t.Errorf("ports %s", got)
+	}
+	r := httptest.NewRequest("GET", "http://127.0.0.1:7433/", nil)
+	if got := strings.Join(p.frames(r), " "); got != "http://127.0.0.1:7440 http://127.0.0.1:7436" {
+		t.Errorf("the UI frames %q (Vicent's frames port is framed by its interface only)", got)
 	}
 }

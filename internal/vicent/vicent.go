@@ -19,6 +19,7 @@ package vicent
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -239,6 +240,9 @@ func (m *Manager) Hidden(ctx context.Context) bool {
 
 // SetHidden shows or hides the menu item.
 func (m *Manager) SetHidden(ctx context.Context, hidden bool) error {
+	if m.cfg.Settings == nil {
+		return errors.New("no settings")
+	}
 	v := "false"
 	if hidden {
 		v = "true"

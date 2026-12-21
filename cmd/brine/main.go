@@ -50,6 +50,7 @@ import (
 	"github.com/LucasUltremare/brine/internal/tasks"
 	"github.com/LucasUltremare/brine/internal/update"
 	"github.com/LucasUltremare/brine/internal/vault"
+	"github.com/LucasUltremare/brine/internal/vicent"
 	"github.com/LucasUltremare/brine/internal/watch"
 	"github.com/LucasUltremare/brine/internal/web"
 )
@@ -222,6 +223,7 @@ func up(args []string) error {
 	listen := fs.String("listen", envOr("BRINE_LISTEN", "127.0.0.1:7433"), "web UI address on this computer (loopback; other devices use Settings → Network)")
 	mcpListen := fs.String("mcp-listen", envOr("BRINE_MCP_LISTEN", "127.0.0.1:7434"), `MCP endpoint for orchestrators and the Brine agent ("off" disables). On Linux, use an address containers reach, e.g. the docker0 address`)
 	previewPorts := fs.String("preview-ports", envOr("BRINE_PREVIEW_PORTS", "7440"), `first of the ports that show sessions' web servers, one per session ("off" disables)`)
+	vicentPorts := fs.String("vicent-ports", envOr("BRINE_VICENT_PORTS", "7436"), `first of the two ports of the Vicent tab, its interface and its frames ("off" disables the tab)`)
 	mcpContainerURL := fs.String("mcp-container-url", os.Getenv("BRINE_MCP_CONTAINER_URL"), "MCP URL as the Brine agent's container sees it (default: derived from --mcp-listen)")
 	fs.Parse(args)
 
@@ -544,12 +546,34 @@ func up(args []string) error {
 		Restart: func() { restarting.Store(true); stop() }}
 	apiSrv.Update = updater
 	go updater.Run(ctx, 20*time.Second, 6*time.Hour)
-	pv, err := startPreview(*previewPorts, host, m, be, st, auth, log)
+	// The Vicent tab (internal/vicent): nothing is downloaded or started
+	// until the person installs and opens it.
+	var vm *vicent.Manager
+	if *vicentPorts != "off" && *previewPorts != "off" {
+		vm = vicent.New(vicent.Config{DataDir: data, Instance: session.InstanceID(data), Image: *image,
+			Backend: be, Creds: accts, Settings: st, EnvBin: os.Getenv("BRINE_VICENT_BIN"), Log: log,
+			Fetcher: &update.Fetcher{Repo: vicent.Repo, UserAgent: "brine/" + version, Signed: githubRepos},
+			FreeMemory: func(ctx context.Context) (uint64, bool) {
+				mem := hw.Get(ctx, true).Memory
+				return mem.AvailableBytes, mem.AvailableBytes > 0
+			},
+			Publish: func(typ string, d any) { hub.Publish(typ, d) }})
+	}
+	app, err := vicentApp(*vicentPorts, vm)
+	if err != nil {
+		return err
+	}
+	pv, err := startPreview(*previewPorts, host, app, m, be, st, auth, log)
 	if err != nil {
 		return err
 	}
 	defer pv.close()
 	apiSrv.Preview = pv.svc
+	if vm != nil && pv.app != nil {
+		apiSrv.Vicent = vm
+		vm.Sync(ctx)
+		go vm.Run(ctx, 30*time.Second)
+	}
 	handler := apiSrv.Handler()
 	webHandler := auth.Wrap(handler, web.HandlerFrames(pv.frames))
 	netMgr := netx.New(netx.Config{

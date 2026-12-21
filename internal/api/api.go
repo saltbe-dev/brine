@@ -32,6 +32,7 @@ import (
 	"github.com/LucasUltremare/brine/internal/store"
 	"github.com/LucasUltremare/brine/internal/tasks"
 	"github.com/LucasUltremare/brine/internal/update"
+	"github.com/LucasUltremare/brine/internal/vicent"
 	"github.com/LucasUltremare/brine/internal/watch"
 )
 
@@ -84,6 +85,8 @@ type Server struct {
 	Remote *mcpauth.Server
 	// Preview shows a session's web server (nil: not available).
 	Preview *preview.Service
+	// Vicent runs the Vicent tab (nil: not available).
+	Vicent *vicent.Manager
 
 	viewers viewers
 }
@@ -192,6 +195,7 @@ func (s *Server) Handler() http.Handler {
 	s.hardwareRoutes(mux)
 	s.localAIRoutes(mux)
 	s.remoteRoutes(mux)
+	s.vicentRoutes(mux)
 	mux.HandleFunc("POST /api/v1/mcp/token", s.mcpToken)
 	mux.HandleFunc("GET /api/v1/push/key", s.pushKey)
 	mux.HandleFunc("POST /api/v1/push/subscribe", s.pushSubscribe)

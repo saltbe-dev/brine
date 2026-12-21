@@ -27,13 +27,14 @@ const minPreviewPorts = 16
 // its service and the loopback servers of its ports.
 type previewSetup struct {
 	svc     *preview.Service
+	app     *preview.App // Vicent's ports (nil: off)
 	servers []*http.Server
 	net     atomic.Pointer[netx.Manager] // set once the network manager exists
 }
 
 // startPreview listens on the preview ports of host (from first, one per
 // active session at least) and starts the service. spec "off" disables it.
-func startPreview(spec, host string, m *session.Manager, be env.Backend, st *store.Store, auth *api.Auth, log *slog.Logger) (*previewSetup, error) {
+func startPreview(spec, host string, app *preview.App, m *session.Manager, be env.Backend, st *store.Store, auth *api.Auth, log *slog.Logger) (*previewSetup, error) {
 	p := &previewSetup{}
 	if spec == "off" || spec == "" {
 		return p, nil
@@ -60,6 +61,25 @@ func startPreview(spec, host string, m *session.Manager, be env.Backend, st *sto
 		}
 		ports, lns = append(ports, port), append(lns, l)
 	}
+	if app != nil {
+		// Vicent's two ports listen whether or not it is installed: it can
+		// be installed while Brine runs. They answer nothing without a grant.
+		var al []net.Listener
+		for _, port := range []int{app.UIPort, app.FramesPort} {
+			l, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+			if err != nil {
+				log.Warn("the Vicent tab is off: its port is in use", "port", port, "err", err)
+				for _, x := range al {
+					x.Close()
+				}
+				al, app = nil, nil
+				break
+			}
+			al = append(al, l)
+		}
+		lns = append(lns, al...)
+		p.app = app
+	}
 	if len(ports) < m.MaxActive() {
 		log.Warn("fewer preview ports than active sessions: some previews will wait for a free port", "ports", len(ports), "max_active", m.MaxActive())
 	}
@@ -76,6 +96,7 @@ func startPreview(spec, host string, m *session.Manager, be env.Backend, st *sto
 		},
 		HostOK:   p.hostOK,
 		UIOrigin: p.uiOrigin,
+		App:      p.app,
 		Log:      log,
 	})
 	for _, l := range lns {
@@ -173,14 +194,23 @@ func (p *previewSetup) frames(r *http.Request) []string {
 	for _, port := range p.svc.Ports() {
 		out = append(out, scheme+net.JoinHostPort(h, strconv.Itoa(port)))
 	}
+	// Vicent's interface; its frames are framed by the interface, not the UI.
+	if p.app != nil {
+		out = append(out, scheme+net.JoinHostPort(h, strconv.Itoa(p.app.UIPort)))
+	}
 	return out
 }
 
+// ports are every port the preview handler serves, Vicent's included.
 func (p *previewSetup) ports() []int {
 	if p.svc == nil {
 		return nil
 	}
-	return p.svc.Ports()
+	out := p.svc.Ports()
+	if p.app != nil {
+		out = append(out, p.app.UIPort, p.app.FramesPort)
+	}
+	return out
 }
 
 func (p *previewSetup) handler() http.Handler {
