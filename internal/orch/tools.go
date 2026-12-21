@@ -18,6 +18,7 @@ import (
 	"github.com/LucasUltremare/brine/internal/memory"
 	"github.com/LucasUltremare/brine/internal/session"
 	"github.com/LucasUltremare/brine/internal/store"
+	"github.com/LucasUltremare/brine/internal/vicent"
 )
 
 // Orchestrator runs the MCP tools.
@@ -33,6 +34,9 @@ type Orchestrator struct {
 	Tasks TaskQueue
 	// Memory is Brine's memory (internal/memory); nil or off hides its tools.
 	Memory *memory.Switch
+	// Vicent carries a session's site to Vicent and back (internal/vicent);
+	// nil hides its tools.
+	Vicent *vicent.Bridge
 
 	noticeMu sync.Mutex
 }
@@ -70,6 +74,8 @@ type Tool struct {
 	InputSchema map[string]any `json:"inputSchema"`
 	Annotations map[string]any `json:"annotations,omitempty"`
 	run         func(ctx context.Context, c Caller, args json.RawMessage) (string, error)
+	// image runs a tool whose answer is a picture (PNG) with a line of text.
+	image func(ctx context.Context, c Caller, args json.RawMessage) (string, []byte, error)
 }
 
 func obj(props map[string]any, required ...string) map[string]any {
@@ -158,6 +164,7 @@ func (o *Orchestrator) Tools() []Tool {
 			}, "step"), run: o.updateStep},
 	}
 	tools = append(tools, o.taskTools()...)
+	tools = append(tools, o.vicentTools()...)
 	return append(tools, o.memoryTools()...)
 }
 
@@ -250,20 +257,34 @@ func (o *Orchestrator) listTasks(ctx context.Context, _ Caller, _ json.RawMessag
 
 // Call runs a tool by name.
 func (o *Orchestrator) Call(ctx context.Context, c Caller, name string, args json.RawMessage) (string, error) {
+	out, _, err := o.CallContent(ctx, c, name, args)
+	return out, err
+}
+
+// CallContent runs a tool: its text, and a picture for the tools that
+// answer with one.
+func (o *Orchestrator) CallContent(ctx context.Context, c Caller, name string, args json.RawMessage) (string, []byte, error) {
 	for _, t := range o.Tools() {
 		if t.Name == name {
 			if len(args) == 0 || string(args) == "null" {
 				args = json.RawMessage("{}")
+			}
+			if t.image != nil {
+				text, png, err := t.image(ctx, c, args)
+				if err == nil {
+					text = o.takeNotices(ctx) + text
+				}
+				return text, png, err
 			}
 			out, err := t.run(ctx, c, args)
 			if err == nil {
 				// What the agent must hear about (an answer the user undid).
 				out = o.takeNotices(ctx) + out
 			}
-			return out, err
+			return out, nil, err
 		}
 	}
-	return "", fmt.Errorf("unknown tool %q", name)
+	return "", nil, fmt.Errorf("unknown tool %q", name)
 }
 
 func decode(args json.RawMessage, v any) error {

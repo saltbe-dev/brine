@@ -260,11 +260,15 @@ func (o *Orchestrator) rpc(ctx context.Context, c Caller, req rpcReq) (any, *rpc
 		if err := json.Unmarshal(req.Params, &p); err != nil {
 			return nil, &rpcErr{-32602, "invalid params"}
 		}
-		text, err := o.Call(ctx, c, p.Name, p.Arguments)
+		text, png, err := o.CallContent(ctx, c, p.Name, p.Arguments)
 		if err != nil {
 			return map[string]any{"content": []map[string]string{{"type": "text", "text": err.Error()}}, "isError": true}, nil
 		}
-		return map[string]any{"content": []map[string]string{{"type": "text", "text": text}}}, nil
+		content := []map[string]any{{"type": "text", "text": text}}
+		if png != nil {
+			content = append(content, image(png))
+		}
+		return map[string]any{"content": content}, nil
 	}
 	return nil, &rpcErr{-32601, "method not found: " + req.Method}
 }
