@@ -159,14 +159,32 @@ func (s *Service) appGrants(g grant) (ui, frames grant) {
 	return ui, frames
 }
 
-// appCrossSite is crossSite for the app's ports. The interface: only its own
-// origin (as a session's site). The frames: also what the interface started,
-// which is the only other origin allowed to send an Origin; requests without
-// one (navigations, images) are let through from the same site, since a
-// frame's navigation carries none. Another host altogether never.
+// appCrossSite is crossSite for the app's ports.
+//
+// The interface takes only what its own pages start: Sec-Fetch-Site must be
+// same-origin, so a project's page on the frames port (same site, another
+// origin) cannot reach it, not even with a navigation or an image. The one
+// way in from elsewhere is Brine's frame opening /__brine/enter, which needs
+// a one-time token, is answered before this check and moves on from the
+// interface's own origin. A request without Sec-Fetch-Site is refused too.
+// WebSockets must also carry the interface's own Origin; a browser that sends
+// no Sec-Fetch-Site on the handshake is judged by that Origin alone.
+//
+// The frames: also what the interface started, which is the only other
+// origin allowed to send an Origin; requests without one (navigations,
+// images) are let through from the same site, since a frame's navigation
+// carries none. Another host altogether never.
 func (s *Service) appCrossSite(r *http.Request, frames bool) bool {
 	if !frames {
-		return crossSite(r)
+		site := r.Header.Get("Sec-Fetch-Site")
+		if isUpgrade(r) {
+			return r.Header.Get("Origin") != originOf(r) || (site != "" && site != "same-origin")
+		}
+		if site != "same-origin" {
+			return true
+		}
+		o := r.Header.Get("Origin")
+		return o != "" && o != originOf(r)
 	}
 	if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
 		return true
@@ -241,4 +259,19 @@ func (s *Service) appModify(resp *http.Response, tg *target) error {
 	h.Del("X-Frame-Options") // superseded by frame-ancestors below
 	h.Add("Content-Security-Policy", "frame-ancestors "+tg.g.ancestor)
 	return nil
+}
+
+// isUpgrade: a WebSocket handshake (or another protocol upgrade).
+func isUpgrade(r *http.Request) bool {
+	if r.Header.Get("Upgrade") == "" {
+		return false
+	}
+	for _, v := range r.Header.Values("Connection") {
+		for _, t := range strings.Split(v, ",") {
+			if strings.EqualFold(strings.TrimSpace(t), "upgrade") {
+				return true
+			}
+		}
+	}
+	return false
 }

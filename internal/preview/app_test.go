@@ -144,6 +144,41 @@ func newAppHarness(t *testing.T) *appHarness {
 	return ah
 }
 
+// fetchMeta sends Sec-Fetch-Site as a browser would: same-origin when the
+// request has no Origin or its own, same-site or cross-site otherwise. A
+// test that sets it keeps its value; "-" sends none.
+type fetchMeta struct{ next http.RoundTripper }
+
+func (f fetchMeta) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	switch site := r.Header.Get("Sec-Fetch-Site"); {
+	case site == "-":
+		r.Header.Del("Sec-Fetch-Site")
+	case site == "":
+		own := r.URL.Scheme + "://" + r.URL.Host
+		if strings.HasPrefix(own, "ws") {
+			own = "http" + strings.TrimPrefix(own, "ws")
+		}
+		o := r.Header.Get("Origin")
+		switch {
+		case o == "" || o == own:
+			r.Header.Set("Sec-Fetch-Site", "same-origin")
+		case strings.HasPrefix(o, "http://127.0.0.1:"):
+			r.Header.Set("Sec-Fetch-Site", "same-site")
+		default:
+			r.Header.Set("Sec-Fetch-Site", "cross-site")
+		}
+	}
+	return f.next.RoundTrip(r)
+}
+
+// browser is a client that sends fetch metadata.
+func (ah *appHarness) browser(auth string) *http.Client {
+	c := ah.harness.browser(auth)
+	c.Transport = fetchMeta{next: http.DefaultTransport}
+	return c
+}
+
 // enter opens the app's link in c.
 func (ah *appHarness) enter(c *http.Client, v Viewer, path string) {
 	ah.t.Helper()
@@ -154,7 +189,8 @@ func (ah *appHarness) enter(c *http.Client, v Viewer, path string) {
 	if !strings.HasPrefix(link, ah.ui+EnterPath+"?t=") {
 		ah.t.Fatalf("link %q", link)
 	}
-	resp, body := get(ah.t, c, link)
+	// Brine's frame opens it: another origin of the same site.
+	resp, body := get(ah.t, c, link, "Sec-Fetch-Site", "same-site", "Sec-Fetch-Dest", "iframe", "Sec-Fetch-Mode", "navigate")
 	if resp.StatusCode != 200 || !strings.Contains(body, `href="`+path+`"`) {
 		ah.t.Fatalf("enter: %d %q", resp.StatusCode, body)
 	}
@@ -292,6 +328,54 @@ func TestAppFrameAncestorsAndOrigins(t *testing.T) {
 	// The interface's port takes requests of its own origin only, like a site.
 	if r, _ := get(t, c, ah.ui+"/echo", "Sec-Fetch-Site", "same-site"); r.StatusCode != http.StatusForbidden {
 		t.Errorf("same-site request to the interface: %d", r.StatusCode)
+	}
+	// Only the interface's own pages reach it: a project's page on the frames
+	// port (same site) cannot, not even with a navigation, an image or a
+	// stream, and neither can a request without fetch metadata.
+	for _, h := range [][]string{
+		{"Sec-Fetch-Site", "same-site", "Sec-Fetch-Dest", "iframe", "Sec-Fetch-Mode", "navigate"},
+		{"Sec-Fetch-Site", "same-site", "Sec-Fetch-Dest", "image"},
+		{"Sec-Fetch-Site", "same-site", "Accept", "text/event-stream"},
+		{"Sec-Fetch-Site", "cross-site", "Sec-Fetch-Dest", "document", "Sec-Fetch-Mode", "navigate"},
+		{"Sec-Fetch-Site", "none", "Sec-Fetch-Dest", "document", "Sec-Fetch-Mode", "navigate"},
+		{"Sec-Fetch-Site", "-"},
+	} {
+		if r, _ := get(t, c, ah.ui+"/sse", h...); r.StatusCode != http.StatusForbidden {
+			t.Errorf("interface answered %v: %d", h, r.StatusCode)
+		}
+	}
+	if r, _ := get(t, c, ah.ui+"/echo", "Sec-Fetch-Site", "same-origin", "Origin", ah.frames); r.StatusCode != http.StatusForbidden {
+		t.Errorf("same-origin claim with the frames' Origin: %d", r.StatusCode)
+	}
+	// WebSockets on the interface: its own Origin only, with or without
+	// fetch metadata on the handshake.
+	for _, tc := range []struct {
+		origin, site string
+		ok           bool
+	}{
+		{ah.ui, "", true},
+		{ah.ui, "-", true},
+		{ah.frames, "", false},
+		{ah.frames, "same-origin", false},
+		{ah.ui, "same-site", false},
+		{"", "-", false},
+	} {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		h := http.Header{}
+		if tc.origin != "" {
+			h.Set("Origin", tc.origin)
+		}
+		if tc.site != "" {
+			h.Set("Sec-Fetch-Site", tc.site)
+		}
+		ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(ah.ui, "http")+"/ws", &websocket.DialOptions{HTTPClient: c, HTTPHeader: h})
+		if (err == nil) != tc.ok {
+			t.Errorf("ws from %q (site %q): %v", tc.origin, tc.site, err)
+		}
+		if ws != nil {
+			ws.Close(websocket.StatusNormalClosure, "")
+		}
+		cancel()
 	}
 	// A frame navigation from the interface carries no Origin.
 	if r, _ := get(t, c, ah.frames+"/", "Sec-Fetch-Site", "same-site", "Sec-Fetch-Dest", "iframe"); r.StatusCode != 200 {
