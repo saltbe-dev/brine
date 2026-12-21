@@ -153,6 +153,24 @@ export function readSendMessage(
   return typeof p === "string" && PROJECT.test(p) ? p : null;
 }
 
+/**
+ * Vicent's page asks Brine to pick a repository to give a project as a
+ * reference: {vicentPickRepo: {project}}, from the frame only. Brine shows
+ * the list; Vicent never sees it.
+ */
+export function readPickRepoMessage(
+  e: { origin: string; source: unknown; data: unknown },
+  frameOrigin: string | null,
+  frameWindow: unknown,
+): string | null {
+  if (!frameOrigin || e.origin !== frameOrigin || !frameWindow || e.source !== frameWindow) return null;
+  const d = e.data as { vicentPickRepo?: { project?: unknown } } | null;
+  if (typeof d !== "object" || d === null || typeof d.vicentPickRepo !== "object" || d.vicentPickRepo === null)
+    return null;
+  const p = d.vicentPickRepo.project;
+  return typeof p === "string" && PROJECT.test(p) ? p : null;
+}
+
 /** Tells Vicent its changes were accepted. */
 export function returnedMessage(project: string): { vicentReturned: { project: string } } {
   return { vicentReturned: { project } };

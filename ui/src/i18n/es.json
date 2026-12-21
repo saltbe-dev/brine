@@ -1361,5 +1361,14 @@
   "via {0} (at its limit)": "vía {0} (en su límite)",
   "via {0}": "vía {0}",
   "{0} is at its rate limit and is trying again ({1} of {2})": "{0} está en su límite de solicitudes y lo está intentando de nuevo ({1} de {2})",
-  "{0} is at its rate limit and is trying again": "{0} está en su límite de solicitudes y lo está intentando de nuevo"
+  "{0} is at its rate limit and is trying again": "{0} está en su límite de solicitudes y lo está intentando de nuevo",
+  "Project in Brine": "Proyecto en Brine",
+  "Private on GitHub": "Privado en GitHub",
+  "On GitHub": "En GitHub",
+  "Give Vicent a repository": "Dar un repositorio a Vicent",
+  "Vicent reads it while it designs this project: the latest commit's files, without .env files or keys.": "Vicent lo lee mientras diseña este proyecto: los archivos del último commit, sin archivos .env ni claves.",
+  "Given to this project": "Dados a este proyecto",
+  "Search projects and repositories": "Buscar proyectos y repositorios",
+  "Nothing found.": "No se encontró nada.",
+  "Given": "Dado"
 }

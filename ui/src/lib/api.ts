@@ -274,6 +274,22 @@ export interface PushKeys {
 export type DeleteMode = "trash" | "keep" | "purge";
 
 /** A repository the GitHub sign-in can reach; project is set once it was cloned. */
+/** A repository to give Vicent: one of Brine's projects, or a GitHub one. */
+export interface ReferenceSource {
+  kind: "project" | "github";
+  id: string;
+  account?: string;
+}
+
+/** A repository Vicent may read for a project. */
+export interface VicentReference {
+  id: string;
+  name: string;
+  source: ReferenceSource;
+  commit: string;
+  at: string;
+}
+
 export interface GitHubRepo {
   full_name: string;
   description?: string;
@@ -514,6 +530,14 @@ export const api = {
   bridgeAgent: (p: string) => call<void>("POST", `/api/v1/vicent/bridge/${id(p)}/agent`),
   bridgeSettings: (p: string, use: boolean) => call<void>("POST", `/api/v1/vicent/bridge/${id(p)}/settings`, { use }),
   bridgeStartServer: (p: string) => call<void>("POST", `/api/v1/vicent/bridge/${id(p)}/start-server`),
+  references: (p: string) =>
+    call<{ references: VicentReference[] }>("GET", `/api/v1/vicent/bridge/${id(p)}/references`),
+  addReference: (p: string, s: ReferenceSource) =>
+    call<VicentReference>("POST", `/api/v1/vicent/bridge/${id(p)}/references`, s, 300_000),
+  refreshReference: (p: string, ref: string) =>
+    call<VicentReference>("POST", `/api/v1/vicent/bridge/${id(p)}/references/${id(ref)}/refresh`, undefined, 300_000),
+  removeReference: (p: string, ref: string) =>
+    call<void>("DELETE", `/api/v1/vicent/bridge/${id(p)}/references/${id(ref)}`),
   /** The session's web server ports, or why there is no preview. */
   preview: (s: string) => call<PreviewInfo>("GET", `/api/v1/sessions/${id(s)}/preview`),
   /** A one-minute link that opens port in the preview, for this device. */

@@ -2,8 +2,16 @@ import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "./api";
 
 vi.stubGlobal("window", { addEventListener: () => {} });
-const { applyNote, bridgeProblem, projectOfPath, readSendMessage, returnedMessage, stepStates, OPEN_STEPS } =
-  await import("./bridge");
+const {
+  applyNote,
+  bridgeProblem,
+  projectOfPath,
+  readPickRepoMessage,
+  readSendMessage,
+  returnedMessage,
+  stepStates,
+  OPEN_STEPS,
+} = await import("./bridge");
 
 describe("readSendMessage", () => {
   const win = {};
@@ -71,5 +79,22 @@ describe("reviews", () => {
   it("shows the steps done and the one now", () => {
     expect(stepStates(OPEN_STEPS, "copying")).toEqual(["done", "done", "now", "todo", "todo", "todo"]);
     expect(stepStates(OPEN_STEPS, null)[0]).toBe("now");
+  });
+});
+
+describe("readPickRepoMessage", () => {
+  const win = {};
+  const ok = { origin: "https://v.example:7436", source: win, data: { vicentPickRepo: { project: "abc_1-2" } } };
+  it("takes the frame's own ask", () => {
+    expect(readPickRepoMessage(ok, "https://v.example:7436", win)).toBe("abc_1-2");
+  });
+  it("refuses another origin, another window, odd ids", () => {
+    expect(readPickRepoMessage({ ...ok, origin: "https://evil" }, "https://v.example:7436", win)).toBeNull();
+    expect(readPickRepoMessage({ ...ok, source: {} }, "https://v.example:7436", win)).toBeNull();
+    expect(readPickRepoMessage(ok, null, win)).toBeNull();
+    for (const project of ["../x", "", 5, "a/b"])
+      expect(
+        readPickRepoMessage({ ...ok, data: { vicentPickRepo: { project } } }, "https://v.example:7436", win),
+      ).toBeNull();
   });
 });

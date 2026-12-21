@@ -25,9 +25,10 @@ import {
   vicentMessage,
   type VicentStatus,
 } from "../lib/vicent";
-import { bridge, readSendMessage, returnedMessage } from "../lib/bridge";
+import { bridge, readPickRepoMessage, readSendMessage, returnedMessage } from "../lib/bridge";
 import { ProjectBar } from "./bridge";
 import { Icon } from "./icons";
+import { ReferencePicker } from "./references";
 import { ConfirmSheet } from "./dialogs";
 import { AppShell, PageTitle } from "./shell";
 import { Switch } from "./status";
@@ -118,6 +119,8 @@ export function VicentHost({ route }: { route: Route }) {
   const rect = useRect(active ? el : null);
   const [src, setSrc] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  // Vicent asked for a repository to give a project: Brine's picker.
+  const [pick, setPick] = useState<string | null>(null);
   const [linkErr, setLinkErr] = useState<string | null>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   /** Where Vicent is now, as it last said. */
@@ -172,6 +175,11 @@ export function VicentHost({ route }: { route: Route }) {
   // Vicent says where it is; Brine's own pages in the frame say a link expired.
   useEffect(() => {
     const on = (e: MessageEvent) => {
+      const repo = readPickRepoMessage(e, origin, frame.current?.contentWindow ?? null);
+      if (repo) {
+        setPick(repo);
+        return;
+      }
       const send = readSendMessage(e, origin, frame.current?.contentWindow ?? null);
       if (send) {
         // "Send to Brine": the review, before anything enters the session.
@@ -229,19 +237,22 @@ export function VicentHost({ route }: { route: Route }) {
     zIndex: 5,
   };
   return (
-    <iframe
-      ref={frame}
-      src={src}
-      title="Vicent"
-      sandbox={FRAME_SANDBOX}
-      referrerPolicy="no-referrer"
-      allow="clipboard-read; clipboard-write; fullscreen; web-share"
-      aria-hidden={!show}
-      tabIndex={show ? 0 : -1}
-      onLoad={() => setLoaded(true)}
-      className={cn("vicent-frame border-0 bg-[var(--term-bg)] lg:rounded-[14px]", linkErr && "hidden")}
-      style={style}
-    />
+    <>
+      <iframe
+        ref={frame}
+        src={src}
+        title="Vicent"
+        sandbox={FRAME_SANDBOX}
+        referrerPolicy="no-referrer"
+        allow="clipboard-read; clipboard-write; fullscreen; web-share"
+        aria-hidden={!show}
+        tabIndex={show ? 0 : -1}
+        onLoad={() => setLoaded(true)}
+        className={cn("vicent-frame border-0 bg-[var(--term-bg)] lg:rounded-[14px]", linkErr && "hidden")}
+        style={style}
+      />
+      {pick ? <ReferencePicker project={pick} onClose={() => setPick(null)} /> : null}
+    </>
   );
 }
 
