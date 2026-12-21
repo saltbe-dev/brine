@@ -83,7 +83,7 @@ export function ReferencePicker({ project, onClose }: { project: string; onClose
             <div key={r.id} className="flex items-center gap-2 text-[13px]">
               <Icon name="folder" size={14} />
               <span className="min-w-0 flex-1 truncate">{r.name}</span>
-              <span className="mono text-[11.5px] text-[var(--t3)]">{r.commit.slice(0, 7)}</span>
+              <span className="mono hidden text-[11.5px] text-[var(--t3)] sm:inline">{r.commit.slice(0, 7)}</span>
               <button
                 type="button"
                 className="btn sm ghost"

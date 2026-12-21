@@ -154,10 +154,19 @@ The person chooses the CLI and its model inside Vicent, among the connected ones
   "models":[{"id","name"}]}]}`: ids `claude`, `codex`, `gemini`, `antigravity`, always all
   four, in that order. `connected` only once the running Vicent has the credentials;
   `limited` and `resets_at` (unix ms, 0 unknown) as Brine's chat last saw them; models are
-  aliases (`default` leaves it to the CLI; Claude Code: `fable`, `opus`, `sonnet`, `haiku`).
+  aliases (`default` leaves it to the CLI; Claude Code: `fable`, `opus`, `sonnet`, `haiku`);
+  `"cheap": true` marks a CLI's cheap one, for looks and repairs (Claude Code: `haiku`; none
+  for the others, whose cheap model Brine does not know).
   Sent when Vicent is ready, after each start of it, and when the list changes (checked every
   5 s, and at once when a chat reply reaches a limit). 404: an older Vicent; not sent again
   until the list changes. No secret is ever in it.
+
+- `{vicentConnect: {cli}}` from Vicent's page (the frame's window and origin; `cli` one of the
+  four ids) opens Settings → Accounts at that CLI (`/settings/accounts#codex`). The frame stays
+  as it was, so going back finds Vicent where it was.
+- A run that stopped at its CLI's usage limit (`run.state` `"limit"`, with `run.cli` and
+  `run.resets_at` in unix ms, 0 unknown): `vicent_status` adds `said`, the plain words to tell
+  the person, and the copy's bar in the tab says the same with the local time it comes back.
 
 ## ffmpeg
 
@@ -296,8 +305,9 @@ other site).
   10 references a project. `{ref}` is `p-<project id>` or `gh-<owner-name>`, lowercase
   `[a-z0-9-]`. The same `{ref}` again replaces it (**Refresh**: the repository's current
   HEAD). `DELETE` the same path removes it (404 is taken as gone).
-- Built from Brine's folder of the project, or a clone of the GitHub repository made once
-  with its account (not made a project); the folder is only read (the work is in a
+- Built from Brine's folder of the project at HEAD, or from a clone of the GitHub repository
+  made once with its account (not made a project), fetched again with that account at each
+  add or **Refresh**, at its default branch as GitHub has it; the folder is only read (the work is in a
   throwaway repository that borrows its objects).
 - Audit: `vicent_reference` (`kind:id`), `vicent_reference_removed`.
 

@@ -97,12 +97,12 @@ export function OpenInVicent({
   const [phase, setPhase] = useState<OpenPhase>({ kind: "working" });
   const [step, setStep] = useStep("open", session);
   const live = useRef(true);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    live.current = true; // again after a remount
+    return () => {
       live.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
 
   const run = useCallback(
     (more: Partial<BridgeOpen>) => {
@@ -360,12 +360,12 @@ function ReviewSheet({ project, fetch, onError }: { project: string; fetch: bool
   const [step] = useStep("review", null);
   const [open, setOpen] = useState<string | null>(null);
   const live = useRef(true);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    live.current = true; // again after a remount
+    return () => {
       live.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
 
   const load = useCallback(
     (ask: boolean, start = false) => {
