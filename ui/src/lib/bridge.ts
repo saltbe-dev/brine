@@ -40,6 +40,8 @@ export interface BridgeReview {
   conflicts: string[];
   /** The session's agent is at work: accepting waits for it. */
   working: boolean;
+  /** Vicent's changes cannot be told apart from the session's uncommitted edits: no commit. */
+  uncommitted?: boolean;
   by: string;
   at: string;
 }
@@ -49,6 +51,8 @@ export interface BridgeResult {
   commit?: string;
   files: number;
   can_undo: boolean;
+  /** Brought into the work tree without a commit. */
+  uncommitted?: boolean;
 }
 
 export interface BridgeInfo {

@@ -503,11 +503,14 @@ export const api = {
   bridgeOpen: (o: BridgeOpen) => call<BridgeOpened>("POST", "/api/v1/vicent/bridge/open", o, 300_000),
   bridgeReviews: () => call<{ reviews: ReviewNote[] }>("GET", "/api/v1/vicent/bridge"),
   bridgeInfo: (p: string) => call<BridgeInfo>("GET", `/api/v1/vicent/bridge/${id(p)}`),
-  bridgeReview: (p: string) => call<BridgeReview>("POST", `/api/v1/vicent/bridge/${id(p)}/review`, undefined, 300_000),
-  bridgeAccept: (p: string, head: string) =>
-    call<BridgeResult>("POST", `/api/v1/vicent/bridge/${id(p)}/accept`, { head }, 180_000),
+  /** start: resume the session first when it is paused or stopped. */
+  bridgeReview: (p: string, start = false) =>
+    call<BridgeReview>("POST", `/api/v1/vicent/bridge/${id(p)}/review${start ? "?start=1" : ""}`, undefined, 300_000),
+  bridgeAccept: (p: string, head: string, start = false) =>
+    call<BridgeResult>("POST", `/api/v1/vicent/bridge/${id(p)}/accept${start ? "?start=1" : ""}`, { head }, 180_000),
   bridgeDismiss: (p: string) => call<void>("POST", `/api/v1/vicent/bridge/${id(p)}/dismiss`),
-  bridgeUndo: (p: string) => call<BridgeResult>("POST", `/api/v1/vicent/bridge/${id(p)}/undo`, undefined, 180_000),
+  bridgeUndo: (p: string, start = false) =>
+    call<BridgeResult>("POST", `/api/v1/vicent/bridge/${id(p)}/undo${start ? "?start=1" : ""}`, undefined, 180_000),
   bridgeAgent: (p: string) => call<void>("POST", `/api/v1/vicent/bridge/${id(p)}/agent`),
   bridgeSettings: (p: string, use: boolean) => call<void>("POST", `/api/v1/vicent/bridge/${id(p)}/settings`, { use }),
   bridgeStartServer: (p: string) => call<void>("POST", `/api/v1/vicent/bridge/${id(p)}/start-server`),

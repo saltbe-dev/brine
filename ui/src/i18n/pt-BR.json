@@ -1346,5 +1346,9 @@
   "Waking Vicent": "Acordando o Vicent",
   "Without them the screens still open; some may show sample data.": "Sem elas as telas abrem do mesmo jeito; algumas podem mostrar dados de exemplo.",
   "a session": "uma sessão",
-  "{0} · {1} files": "{0} · {1} arquivos"
+  "{0} · {1} files": "{0} · {1} arquivos",
+  "The session is {0}. It needs to run to compare and bring in Vicent's changes.": "A sessão está {0}. Ela precisa estar rodando para comparar e trazer as mudanças do Vicent.",
+  "Resume the session": "Retomar a sessão",
+  "Brought into {0}, uncommitted: {1} files changed in the work tree.": "Trazido para {0}, sem commit: {1} arquivos mudaram na árvore de trabalho.",
+  "Vicent changed lines the session is still editing, uncommitted, so the two cannot be told apart. The changes will go into the work tree without a commit.": "O Vicent mudou linhas que a sessão ainda está editando, sem commit, então não dá para separar uma coisa da outra. As mudanças vão para a árvore de trabalho sem commit."
 }

@@ -292,6 +292,7 @@ type ReviewPhase =
   | { kind: "accepted"; rv: BridgeReview; res: BridgeResult; undone: boolean; busy: boolean }
   | { kind: "agent"; rv: BridgeReview }
   | { kind: "nothing" }
+  | { kind: "off"; state: string; resume: () => void }
   | { kind: "error"; message: string };
 
 /** The review sheet, wherever it is asked for. */
@@ -366,18 +367,19 @@ function ReviewSheet({ project, fetch, onError }: { project: string; fetch: bool
   );
 
   const load = useCallback(
-    (ask: boolean) => {
+    (ask: boolean, start = false) => {
       setPhase({ kind: "loading" });
       const got = (rv: BridgeReview) => live.current && setPhase({ kind: "review", rv, busy: false });
       const fail = (e: unknown) => {
         if (!live.current) return;
         const p = bridgeProblem(e);
         if (p.code === "nothing") setPhase({ kind: "nothing" });
+        else if (p.code === "session-off") setPhase({ kind: "off", state: p.state, resume: () => load(true, true) });
         else if (p.code === "start") setPhase({ kind: "error", message: startText(p.state) });
         else if (p.code === "old") setPhase({ kind: "error", message: "Update Vicent to use this." });
         else setPhase({ kind: "error", message: "message" in p ? p.message : "Something went wrong." });
       };
-      if (ask) api.bridgeReview(project).then(got, fail);
+      if (ask) api.bridgeReview(project, start).then(got, fail);
       else
         api
           .bridgeInfo(project)
@@ -393,10 +395,10 @@ function ReviewSheet({ project, fetch, onError }: { project: string; fetch: bool
     void api.bridgeDismiss(project).catch(() => {});
     close();
   };
-  const accept = (rv: BridgeReview) => {
+  const accept = (rv: BridgeReview, start = false) => {
     setPhase({ kind: "review", rv, busy: true });
     api
-      .bridgeAccept(project, rv.head)
+      .bridgeAccept(project, rv.head, start)
       .then((res) => {
         bridge.returned(project);
         if (live.current) setPhase({ kind: "accepted", rv, res, undone: false, busy: false });
@@ -404,7 +406,8 @@ function ReviewSheet({ project, fetch, onError }: { project: string; fetch: bool
       .catch((e: unknown) => {
         if (!live.current) return;
         const p = bridgeProblem(e);
-        if (p.code === "conflict") setPhase({ kind: "review", rv: { ...rv, conflicts: p.files }, busy: false });
+        if (p.code === "session-off") setPhase({ kind: "off", state: p.state, resume: () => accept(rv, true) });
+        else if (p.code === "conflict") setPhase({ kind: "review", rv: { ...rv, conflicts: p.files }, busy: false });
         else if (p.code === "working") setPhase({ kind: "review", rv: { ...rv, working: true }, busy: false });
         else if (p.code === "changed") load(true);
         else setPhase({ kind: "review", rv, busy: false, note: "message" in p ? p.message : undefined });
@@ -421,14 +424,20 @@ function ReviewSheet({ project, fetch, onError }: { project: string; fetch: bool
         setPhase({ kind: "review", rv, busy: false, note: "message" in p ? p.message : undefined });
       });
   };
-  const undo = (rv: BridgeReview, res: BridgeResult) => {
+  const undo = (rv: BridgeReview, res: BridgeResult, start = false) => {
     setPhase({ kind: "accepted", rv, res, undone: false, busy: true });
     api
-      .bridgeUndo(project)
+      .bridgeUndo(project, start)
       .then(() => live.current && setPhase({ kind: "accepted", rv, res, undone: true, busy: false }))
-      .catch((e: Error) => {
-        onError(e.message);
-        if (live.current) setPhase({ kind: "accepted", rv, res, undone: false, busy: false });
+      .catch((e: unknown) => {
+        if (!live.current) return;
+        const p = bridgeProblem(e);
+        if (p.code === "session-off") {
+          setPhase({ kind: "off", state: p.state, resume: () => undo(rv, res, true) });
+          return;
+        }
+        onError("message" in p ? p.message : "Something went wrong.");
+        setPhase({ kind: "accepted", rv, res, undone: false, busy: false });
       });
   };
   const toPreview = (name: string) => {
@@ -460,6 +469,23 @@ function ReviewSheet({ project, fetch, onError }: { project: string; fetch: bool
       break;
     case "error":
       body = <ProblemText text={phase.message} onRetry={() => load(true)} />;
+      break;
+    case "off":
+      body = (
+        <>
+          <p className="mb-4 text-[13px]">
+            The session is {phase.state}. It needs to run to compare and bring in Vicent's changes.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="btn primary" onClick={phase.resume}>
+              <Icon name="play" size={14} /> Resume the session
+            </button>
+            <button type="button" className="btn" onClick={close}>
+              Not now
+            </button>
+          </div>
+        </>
+      );
       break;
     case "agent":
       body = (
@@ -494,7 +520,9 @@ function ReviewSheet({ project, fetch, onError }: { project: string; fetch: bool
             <Icon name="check" size={15} className="c-green mt-0.5 shrink-0" />
             {phase.undone
               ? `Undone: ${res.session} is back to how it was, with its later work kept.`
-              : `Brought into ${res.session}: one commit with ${res.files} files.`}
+              : res.uncommitted
+                ? `Brought into ${res.session}, uncommitted: ${res.files} files changed in the work tree.`
+                : `Brought into ${res.session}: one commit with ${res.files} files.`}
           </p>
           <div className="flex flex-wrap gap-2">
             <button type="button" className="btn primary" onClick={() => toPreview(rv.session_name)}>
@@ -538,6 +566,13 @@ function ReviewSheet({ project, fetch, onError }: { project: string; fetch: bool
                 <Icon name="spark" size={14} /> Ask the agent to merge
               </button>
             </div>
+          ) : null}
+          {rv.uncommitted && !conflicts ? (
+            <p role="status" className="mb-3 flex items-start gap-2 text-[13px]">
+              <Icon name="info" size={14} className="mt-0.5 shrink-0" />
+              Vicent changed lines the session is still editing, uncommitted, so the two cannot be told apart. The
+              changes will go into the work tree without a commit.
+            </p>
           ) : null}
           {phase.note ? (
             <p role="alert" className="mb-3 text-[13px]">
