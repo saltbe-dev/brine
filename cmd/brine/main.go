@@ -581,6 +581,7 @@ func up(args []string) error {
 			Notify: func(ctx context.Context, title, body, url string) {
 				push.NotifyFull(ctx, notify.Message{Title: title, Body: body, URL: url, Tag: "v:" + url})
 			}}
+		bridge.Refs = referenceHooks(m, githubRepos)
 		apiSrv.Bridge, orchestrator.Vicent = bridge, bridge
 		go bridge.StartTunnels(ctx)
 		// The CLIs for Vicent: checked every few seconds (accounts), and at

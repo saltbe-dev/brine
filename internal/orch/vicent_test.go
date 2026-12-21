@@ -23,7 +23,7 @@ func TestVicentTools(t *testing.T) {
 		t.Fatal("Vicent's tools without Vicent")
 	}
 	r.o.Vicent = &vicent.Bridge{}
-	for _, want := range []string{"vicent_open", "vicent_add_screen", "vicent_ask", "vicent_status", "vicent_look", "vicent_cancel", "vicent_propose"} {
+	for _, want := range []string{"vicent_open", "vicent_add_screen", "vicent_ask", "vicent_status", "vicent_look", "vicent_cancel", "vicent_propose", "vicent_add_reference"} {
 		if !slices.Contains(names(), want) {
 			t.Errorf("no %s", want)
 		}

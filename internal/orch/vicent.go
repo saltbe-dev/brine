@@ -43,6 +43,8 @@ func (o *Orchestrator) vicentTools() []Tool {
 			InputSchema: obj(map[string]any{"session": sess, "screen": screen}, "session"), Annotations: readOnly, image: o.vicentLook},
 		{Name: "vicent_cancel", Description: "Stop what Vicent is doing in the session's project.",
 			InputSchema: obj(map[string]any{"session": sess}, "session"), run: o.vicentCancel},
+		{Name: "vicent_add_reference", Description: "Give Vicent a repository to read while it designs the session's project, when the user names one: one of Brine's projects (its name) or a GitHub repository (\"owner/name\", read with the connected GitHub account). Vicent gets one commit of its tracked files, without .env files or keys. Sending it again refreshes it.",
+			InputSchema: obj(map[string]any{"session": sess, "repo": map[string]any{"type": "string", "description": "a Brine project's name, or owner/name on GitHub"}}, "session", "repo"), run: o.vicentAddReference},
 		{Name: "vicent_propose", Description: "Propose bringing Vicent's design changes back into the session: Brine prepares them and asks the user to review them (\"Review changes from Vicent\", with a notification). Nothing enters the session's code unless the user accepts it there, in every autonomy mode; tell the user it waits for their review.",
 			InputSchema: obj(map[string]any{"session": sess}, "session"), run: o.vicentPropose},
 	}
@@ -224,4 +226,28 @@ func (o *Orchestrator) vicentPropose(ctx context.Context, c Caller, args json.Ra
 // image is an MCP image content block.
 func image(png []byte) map[string]any {
 	return map[string]any{"type": "image", "mimeType": "image/png", "data": base64.StdEncoding.EncodeToString(png)}
+}
+
+func (o *Orchestrator) vicentAddReference(ctx context.Context, c Caller, args json.RawMessage) (string, error) {
+	var a struct {
+		Session string `json:"session"`
+		Repo    string `json:"repo"`
+	}
+	if err := decode(args, &a); err != nil {
+		return "", err
+	}
+	x, err := o.target(ctx, c, a.Session)
+	if err != nil {
+		return "", err
+	}
+	r := Request{Action: "vicent_add_reference", Target: x.Name, Risk: RiskAct, Args: a,
+		Summary: fmt.Sprintf("Give Vicent %s to read for %s's design", a.Repo, x.Name)}
+	return o.gated(ctx, c, r, func(string, *store.AuditEntry) (string, error) {
+		ref, err := o.Vicent.ReferenceFor(ctx, x.ID, a.Repo, c.Actor)
+		if err != nil {
+			return "", err
+		}
+		b, _ := json.Marshal(map[string]any{"reference": ref.ID, "name": ref.Name, "commit": ref.Commit})
+		return string(b), nil
+	})
 }

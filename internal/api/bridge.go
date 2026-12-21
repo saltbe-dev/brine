@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/LucasUltremare/brine/internal/gitx"
 	"github.com/LucasUltremare/brine/internal/session"
 	"github.com/LucasUltremare/brine/internal/vicent"
 )
@@ -24,6 +25,10 @@ func (s *Server) bridgeRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/vicent/bridge/{project}/agent", s.bridgeAgent)
 	mux.HandleFunc("POST /api/v1/vicent/bridge/{project}/settings", s.bridgeSettings)
 	mux.HandleFunc("POST /api/v1/vicent/bridge/{project}/start-server", s.bridgeStartServer)
+	mux.HandleFunc("GET /api/v1/vicent/bridge/{project}/references", s.bridgeReferences)
+	mux.HandleFunc("POST /api/v1/vicent/bridge/{project}/references", s.bridgeAddReference)
+	mux.HandleFunc("POST /api/v1/vicent/bridge/{project}/references/{ref}/refresh", s.bridgeRefreshReference)
+	mux.HandleFunc("DELETE /api/v1/vicent/bridge/{project}/references/{ref}", s.bridgeRemoveReference)
 }
 
 // needBridge refuses when the bridge is off, or for a view-only device.
@@ -69,7 +74,9 @@ func bridgeErr(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusConflict, map[string]string{"code": "nothing", "error": err.Error()})
 	case errors.Is(err, vicent.ErrReviewChanged), errors.Is(err, vicent.ErrNoReview):
 		writeJSON(w, http.StatusConflict, map[string]string{"code": "changed", "error": err.Error()})
-	case errors.Is(err, vicent.ErrNoLink), errors.Is(err, vicent.ErrNothingToUndo):
+	case errors.Is(err, gitx.ErrReferenceTooLarge):
+		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"code": "too-large", "error": err.Error()})
+	case errors.Is(err, vicent.ErrNoLink), errors.Is(err, vicent.ErrNothingToUndo), errors.Is(err, vicent.ErrNoReference):
 		writeJSON(w, http.StatusNotFound, map[string]string{"code": "none", "error": err.Error()})
 	default:
 		writeErr(w, err)
@@ -235,6 +242,62 @@ func (s *Server) bridgeStartServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.Bridge.StartServer(r.Context(), r.PathValue("project"), who(r)); err != nil {
+		bridgeErr(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+// References: repositories Vicent may read for a project, chosen in Brine's
+// picker (Vicent never sees the list).
+
+// bridgeReferences: GET …/references → {references}.
+func (s *Server) bridgeReferences(w http.ResponseWriter, r *http.Request) {
+	if !s.needBridge(w, r) {
+		return
+	}
+	writeJSON(w, 200, map[string]any{"references": s.Bridge.References(r.Context(), r.PathValue("project"))})
+}
+
+// bridgeAddReference: POST …/references {kind: project|github, id,
+// account} → the reference, sent to Vicent.
+func (s *Server) bridgeAddReference(w http.ResponseWriter, r *http.Request) {
+	if !s.needBridge(w, r) {
+		return
+	}
+	var req vicent.RefSource
+	if err := decode(r, &req); err != nil {
+		writeErr(w, err)
+		return
+	}
+	ref, err := s.Bridge.AddReference(r.Context(), r.PathValue("project"), req, who(r))
+	if err != nil {
+		bridgeErr(w, err)
+		return
+	}
+	writeJSON(w, 200, ref)
+}
+
+// bridgeRefreshReference: POST …/references/{ref}/refresh: sent again at
+// the repository's current commit.
+func (s *Server) bridgeRefreshReference(w http.ResponseWriter, r *http.Request) {
+	if !s.needBridge(w, r) {
+		return
+	}
+	ref, err := s.Bridge.RefreshReference(r.Context(), r.PathValue("project"), r.PathValue("ref"), who(r))
+	if err != nil {
+		bridgeErr(w, err)
+		return
+	}
+	writeJSON(w, 200, ref)
+}
+
+// bridgeRemoveReference: DELETE …/references/{ref}.
+func (s *Server) bridgeRemoveReference(w http.ResponseWriter, r *http.Request) {
+	if !s.needBridge(w, r) {
+		return
+	}
+	if err := s.Bridge.RemoveReference(r.Context(), r.PathValue("project"), r.PathValue("ref"), who(r)); err != nil {
 		bridgeErr(w, err)
 		return
 	}

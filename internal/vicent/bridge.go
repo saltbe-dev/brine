@@ -64,6 +64,8 @@ type Bridge struct {
 	// often its list and life are checked (default 5 s).
 	Tunnels     TunnelHooks
 	TunnelEvery time.Duration
+	// Refs reach the repositories sent as references (references.go).
+	Refs RefHooks
 
 	mu      sync.Mutex
 	reviews map[string]*Pending // by project

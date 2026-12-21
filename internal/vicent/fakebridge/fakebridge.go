@@ -39,6 +39,8 @@ type Frame struct {
 
 // Project is one copy of a session's site.
 type Project struct {
+	// Refs are its references: name, commit and bundle, by id.
+	Refs   map[string]Ref
 	ID     string
 	Meta   Meta
 	Base   string
@@ -82,6 +84,12 @@ type Server struct {
 	Calls []string
 	// CLIs is the last PUT /api/brine/clis, as sent.
 	CLIs json.RawMessage
+}
+
+// Ref is a reference as Brine sent it.
+type Ref struct {
+	Name, Commit string
+	Bundle       []byte
 }
 
 // CLIList is the last list of CLIs Brine sent.
@@ -197,6 +205,56 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(w, 200, map[string]bool{"ok": true})
 	}))
 	mux.HandleFunc("GET /api/brine/projects/{id}/tunnel", s.tunnel)
+	mux.HandleFunc("PUT /api/brine/projects/{id}/references/{ref}", s.with(func(w http.ResponseWriter, r *http.Request, p *Project) {
+		mr, err := r.MultipartReader()
+		if err != nil {
+			http.Error(w, "multipart", 400)
+			return
+		}
+		var ref Ref
+		for i := 0; ; i++ {
+			part, err := mr.NextPart()
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				http.Error(w, "parts", 400)
+				return
+			}
+			b, _ := io.ReadAll(part)
+			switch {
+			case i == 0 && part.FormName() == "meta":
+				var m struct{ Name, Commit string }
+				if json.Unmarshal(b, &m) != nil || m.Name == "" || m.Commit == "" {
+					http.Error(w, "meta", 400)
+					return
+				}
+				ref.Name, ref.Commit = m.Name, m.Commit
+			case i == 1 && part.FormName() == "bundle":
+				ref.Bundle = b
+			default:
+				http.Error(w, "parts: meta, then bundle", 400)
+				return
+			}
+		}
+		if ref.Bundle == nil {
+			http.Error(w, "bundle", 400)
+			return
+		}
+		if p.Refs == nil {
+			p.Refs = map[string]Ref{}
+		}
+		p.Refs[r.PathValue("ref")] = ref
+		reply(w, 200, map[string]bool{"ok": true})
+	}))
+	mux.HandleFunc("DELETE /api/brine/projects/{id}/references/{ref}", s.with(func(w http.ResponseWriter, r *http.Request, p *Project) {
+		if _, ok := p.Refs[r.PathValue("ref")]; !ok {
+			http.NotFound(w, r)
+			return
+		}
+		delete(p.Refs, r.PathValue("ref"))
+		w.WriteHeader(204)
+	}))
 	mux.HandleFunc("PUT /api/brine/clis", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			CLIs json.RawMessage `json:"clis"`
