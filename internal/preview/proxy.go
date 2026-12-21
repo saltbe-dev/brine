@@ -44,8 +44,9 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 	pport := localPort(r)
+	frames, isApp := s.appPort(pport)
 	hostname, hostPort, err := net.SplitHostPort(r.Host)
-	if pport == 0 || !s.pool.has(pport) || err != nil || hostPort != itoa(pport) ||
+	if pport == 0 || !(s.pool.has(pport) || isApp) || err != nil || hostPort != itoa(pport) ||
 		s.cfg.HostOK == nil || !s.cfg.HostOK(hostname) {
 		http.Error(w, "forbidden host", http.StatusForbidden)
 		return
@@ -59,7 +60,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "service workers are not allowed in Brine's preview", http.StatusForbidden)
 		return
 	}
-	if crossSite(r) {
+	if (!isApp && crossSite(r)) || (isApp && s.appCrossSite(r, frames)) {
 		s.fail(w, r, nil, stateErr(StateExpired, 0), http.StatusForbidden)
 		return
 	}
@@ -77,7 +78,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.status(w, r, g)
 		return
 	}
-	if r.URL.Path == PickPath {
+	if r.URL.Path == PickPath && !isApp {
 		servePick(w, r)
 		return
 	}
@@ -88,6 +89,9 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := s.guard(r, g)
 	defer cancel()
+	if isApp && s.app().Track != nil {
+		defer s.app().Track()()
+	}
 	ctx = context.WithValue(ctx, ctxKey{}, &target{x: x, g: g, pport: pport})
 	s.proxy(x.ID).ServeHTTP(w, r.WithContext(ctx))
 }
@@ -251,6 +255,10 @@ func (s *Service) proxy(id string) http.Handler {
 // servers refuse an unknown Host or Origin.
 func (s *Service) rewrite(pr *httputil.ProxyRequest) {
 	tg := pr.In.Context().Value(ctxKey{}).(*target)
+	if s.isApp(tg.g.session) {
+		s.appRewrite(pr, tg)
+		return
+	}
 	local := "localhost:" + itoa(tg.g.cport)
 	pr.Out.URL.Scheme, pr.Out.URL.Host, pr.Out.Host = "http", local, local
 	own := originOf(pr.In)
@@ -274,6 +282,9 @@ func (s *Service) rewrite(pr *httputil.ProxyRequest) {
 // modify fixes the site's answer for its new address and strips what could
 // reach beyond its origin.
 func (s *Service) modify(resp *http.Response, tg *target) error {
+	if s.isApp(tg.g.session) {
+		return s.appModify(resp, tg)
+	}
 	h := resp.Header
 	if loc := h.Get("Location"); loc != "" {
 		h.Set("Location", rewriteLocation(loc, tg.g.cport))
@@ -284,7 +295,7 @@ func (s *Service) modify(resp *http.Response, tg *target) error {
 	for _, k := range []string{"Clear-Site-Data", "Strict-Transport-Security", "Alt-Svc", "Service-Worker-Allowed"} {
 		h.Del(k)
 	}
-	if resp.Request.Header.Get("Sec-Fetch-Dest") == "iframe" && refusesFrame(h, tg.g.uiOrigin) {
+	if resp.Request.Header.Get("Sec-Fetch-Dest") == "iframe" && refusesFrame(h, tg.g.ancestor) {
 		resp.Body.Close()
 		e := stateErr(StateFrameDenied, tg.g.cport)
 		body, csp := s.page(resp.Request, tg.g, e)
@@ -298,7 +309,7 @@ func (s *Service) modify(resp *http.Response, tg *target) error {
 		resp.ContentLength = int64(len(body))
 		return nil
 	}
-	h.Add("Content-Security-Policy", "frame-ancestors "+tg.g.uiOrigin)
+	h.Add("Content-Security-Policy", "frame-ancestors "+tg.g.ancestor)
 	injectPick(resp)
 	return nil
 }

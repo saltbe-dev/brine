@@ -893,22 +893,22 @@ func TestProcessLimit(t *testing.T) {
 	var l limits
 	var rel []func()
 	for range MaxConnsPerSession {
-		r, err := l.acquire(context.Background(), "s1")
+		r, err := l.acquire(context.Background(), "s1", MaxConnsPerSession)
 		if err != nil {
 			t.Fatal(err)
 		}
 		rel = append(rel, r)
 	}
-	if _, err := l.acquire(context.Background(), "s1"); err == nil {
+	if _, err := l.acquire(context.Background(), "s1", MaxConnsPerSession); err == nil {
 		t.Fatal("over the per-session limit")
 	}
-	if r, err := l.acquire(context.Background(), "s2"); err != nil {
+	if r, err := l.acquire(context.Background(), "s2", MaxConnsPerSession); err != nil {
 		t.Fatal("another session is blocked")
 	} else {
 		r()
 	}
 	go func() { time.Sleep(10 * time.Millisecond); rel[0]() }()
-	if r, err := l.acquire(context.Background(), "s1"); err != nil {
+	if r, err := l.acquire(context.Background(), "s1", MaxConnsPerSession); err != nil {
 		t.Fatal("a freed slot was not handed over")
 	} else {
 		r()

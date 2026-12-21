@@ -69,7 +69,8 @@ type grant struct {
 	viewer   string // Viewer.key
 	deviceID string
 	host     string // UI host name (no port)
-	uiOrigin string // where the UI runs: the only allowed frame ancestor
+	uiOrigin string // where the UI runs
+	ancestor string // the only origin that may frame it: the UI's, or an app's interface
 	secure   bool
 	last     time.Time
 }
@@ -119,7 +120,7 @@ func (s *Service) Issue(ctx context.Context, id string, port int, v Viewer, uiOr
 	}
 	s.tokens[hashKey(token)] = &pending{
 		grant: grant{session: id, cport: port, pport: pport, gen: gen, viewer: v.key(), deviceID: v.DeviceID,
-			host: host, uiOrigin: u.Scheme + "://" + u.Host, secure: u.Scheme == "https"},
+			host: host, uiOrigin: u.Scheme + "://" + u.Host, ancestor: u.Scheme + "://" + u.Host, secure: u.Scheme == "https"},
 		path: cleanPath(path), exp: now.Add(tokenTTL),
 	}
 	s.mu.Unlock()
@@ -191,13 +192,17 @@ func (s *Service) enter(w http.ResponseWriter, r *http.Request, pport int, hostn
 		s.fail(w, r, nil, stateErr(StateExpired, 0), http.StatusUnauthorized)
 		return
 	}
-	if sess, gen, ok := s.pool.owner(pport); !ok || sess != p.session || gen != p.gen {
+	if sess, gen, ok := s.owner(pport); !ok || sess != p.session || gen != p.gen {
 		s.fail(w, r, nil, stateErr(StateExpired, 0), http.StatusUnauthorized)
 		return
 	}
 	v, ok := s.identify(r)
 	if !ok || v.key() != p.viewer {
 		s.fail(w, r, nil, stateErr(StateExpired, 0), http.StatusUnauthorized)
+		return
+	}
+	if _, app := s.appPort(pport); app {
+		s.enterApp(w, p)
 		return
 	}
 	value := randomToken()
@@ -217,21 +222,47 @@ func (s *Service) enter(w http.ResponseWriter, r *http.Request, pport int, hostn
 	}
 	http.SetCookie(w, &http.Cookie{Name: cookieName(pport, g.secure), Value: value, Path: "/",
 		HttpOnly: true, Secure: g.secure, SameSite: http.SameSiteStrictMode})
-	// Not a redirect: the browser would count the redirected request as
-	// started by the UI (same-site), which the proxy refuses. This page
-	// moves on from the preview's own origin.
+	moveOn(w, p.path, g.uiOrigin)
+}
+
+// enterApp sets an app's two grants (interface and frames), for the device
+// that opened the link, and moves on to the interface. The app's storage is
+// left alone.
+func (s *Service) enterApp(w http.ResponseWriter, p *pending) {
+	g := p.grant
+	g.last = time.Now()
+	ui, frames := s.appGrants(g)
+	for _, x := range []grant{ui, frames} {
+		value := randomToken()
+		s.mu.Lock()
+		s.grants[hashKey(value)] = &x
+		s.mu.Unlock()
+		// Cookies belong to the host: the interface's port can set the
+		// frames' cookie, and the browser sends it there.
+		http.SetCookie(w, &http.Cookie{Name: cookieName(x.pport, x.secure), Value: value, Path: "/",
+			HttpOnly: true, Secure: x.secure, SameSite: http.SameSiteStrictMode})
+	}
+	moveOn(w, p.path, g.uiOrigin)
+}
+
+// moveOn answers an entry with a page that goes on to path. Not a redirect:
+// the browser would count the redirected request as started by the UI
+// (same-site), which the proxy refuses. This page moves on from the
+// preview's own origin.
+func moveOn(w http.ResponseWriter, path, uiOrigin string) {
+	h := w.Header()
 	n := nonce()
 	h.Set("Content-Type", "text/html; charset=utf-8")
-	h.Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+n+"'; style-src 'nonce-"+n+"'; base-uri 'none'; form-action 'none'; frame-ancestors "+g.uiOrigin)
+	h.Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+n+"'; style-src 'nonce-"+n+"'; base-uri 'none'; form-action 'none'; frame-ancestors "+uiOrigin)
 	_, _ = w.Write([]byte(`<!doctype html><meta charset="utf-8"><title>Brine preview</title>` +
-		`<style nonce="` + n + `">body{background:#050d1b}</style><a id="go" href="` + html.EscapeString(p.path) + `">Open</a>` +
+		`<style nonce="` + n + `">body{background:#050d1b}</style><a id="go" href="` + html.EscapeString(path) + `">Open</a>` +
 		`<script nonce="` + n + `">location.replace(document.getElementById("go").getAttribute("href"))</script>`))
 }
 
 // grantFor finds the request's valid grant for this port. Every cookie of
 // the right name is tried, so one the site planted cannot hide the real one.
 func (s *Service) grantFor(r *http.Request, pport int) *grant {
-	_, gen, ok := s.pool.owner(pport)
+	_, gen, ok := s.owner(pport)
 	if !ok {
 		return nil
 	}
@@ -258,7 +289,7 @@ func (s *Service) grantFor(r *http.Request, pport int) *grant {
 // staleCookie reports whether r carries a preview cookie of this port that
 // is not a live grant of its current generation.
 func (s *Service) staleCookie(r *http.Request, pport int) bool {
-	_, gen, _ := s.pool.owner(pport)
+	_, gen, _ := s.owner(pport)
 	names := map[string]bool{cookieName(pport, false): true, cookieName(pport, true): true}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -308,12 +339,15 @@ func (s *Service) identify(r *http.Request) (Viewer, bool) {
 // check says whether g still holds for r: same device, still allowed, the
 // port still the session's. It returns the state to show when not.
 func (s *Service) check(r *http.Request, g *grant) *Error {
-	if _, gen, ok := s.pool.owner(g.pport); !ok || gen != g.gen {
+	if _, gen, ok := s.owner(g.pport); !ok || gen != g.gen {
 		return stateErr(StateExpired, 0)
 	}
 	v, ok := s.identify(r)
 	if !ok || v.key() != g.viewer {
 		return stateErr(StateExpired, 0)
+	}
+	if v.ReadOnly && s.isApp(g.session) {
+		return stateErr(StateViewOnly, 0)
 	}
 	if v.ReadOnly && (s.cfg.ViewersAllowed == nil || !s.cfg.ViewersAllowed(r.Context())) {
 		return stateErr(StateViewOnly, 0)

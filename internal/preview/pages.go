@@ -196,7 +196,7 @@ func (g *grant) frameOrigin() string {
 	if g == nil {
 		return ""
 	}
-	return g.uiOrigin
+	return g.ancestor
 }
 
 // page renders the state page and its Content-Security-Policy.

@@ -47,7 +47,7 @@ type limits struct {
 	free  chan struct{} // closed and replaced on every release
 }
 
-func (l *limits) acquire(ctx context.Context, id string) (func(), error) {
+func (l *limits) acquire(ctx context.Context, id string, per int) (func(), error) {
 	deadline := time.NewTimer(limitWait)
 	defer deadline.Stop()
 	for {
@@ -55,7 +55,7 @@ func (l *limits) acquire(ctx context.Context, id string) (func(), error) {
 		if l.per == nil {
 			l.per, l.free = map[string]int{}, make(chan struct{})
 		}
-		if l.per[id] < MaxConnsPerSession && l.total < MaxConnsTotal {
+		if l.per[id] < per && l.total < MaxConnsTotal {
 			l.per[id]++
 			l.total++
 			l.mu.Unlock()
@@ -235,7 +235,11 @@ func (s *Service) dial(ctx context.Context, x store.Session, port int) (net.Conn
 	if _, old := s.oldImage.Load(x.ContainerName); old {
 		return nil, stateErr(StateOldImage, port)
 	}
-	release, err := s.limits.acquire(ctx, x.ID)
+	per := MaxConnsPerSession
+	if a := s.app(); a != nil && x.ID == a.ID && a.MaxConns > 0 {
+		per = a.MaxConns
+	}
+	release, err := s.limits.acquire(ctx, x.ID, per)
 	if err != nil {
 		return nil, err
 	}

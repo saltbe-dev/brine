@@ -71,7 +71,9 @@ type Config struct {
 	// name r came on ("http://127.0.0.1:7433"), or "" when unknown. Pages
 	// that answer without a grant may be framed by it, and by nothing else.
 	UIOrigin func(r *http.Request) string
-	Log      *slog.Logger
+	// App is the app shown on two ports of its own (app.go; nil: none).
+	App *App
+	Log *slog.Logger
 }
 
 // States of a preview. The UI shows a message for each (ui/src/lib/preview.ts).
@@ -209,6 +211,10 @@ func (s *Service) sweep(ctx context.Context, now time.Time) {
 		ids = append(ids, id)
 	}
 	keep := map[string]bool{}
+	if a := s.app(); a != nil {
+		keep[s.namespace(a.UIPort, appGen)] = true
+		keep[s.namespace(a.FramesPort, appGen)] = true
+	}
 	for _, port := range s.pool.ports {
 		if _, gen, ok := s.pool.owner(port); ok {
 			keep[s.namespace(port, gen)] = true
@@ -227,6 +233,9 @@ func (s *Service) sweep(ctx context.Context, now time.Time) {
 	}
 	s.mu.Unlock()
 	for _, id := range ids {
+		if s.isApp(id) {
+			continue // its manager says when it is gone; idle connections time out
+		}
 		if x, err := s.cfg.Lookup(ctx, id); err != nil || x.Status != store.StatusRunning {
 			s.dropTransport(id)
 		}
@@ -245,6 +254,9 @@ func (s *Service) dropTransport(id string) {
 
 // running checks the session and turns its status into a state.
 func (s *Service) running(ctx context.Context, id string) (store.Session, error) {
+	if s.isApp(id) {
+		return s.appSession(ctx)
+	}
 	x, err := s.cfg.Lookup(ctx, id)
 	if err != nil {
 		return x, err
