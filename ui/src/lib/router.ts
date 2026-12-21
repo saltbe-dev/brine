@@ -73,6 +73,7 @@ export type Route =
   | { name: "memory"; id: string | null }
   | { name: "settings"; tab: SettingsTab }
   | { name: "welcome" }
+  | { name: "vicent" }
   | { name: "pair" }
   | { name: "auth" }
   | { name: "connect" };
@@ -91,6 +92,9 @@ export function match(path: string): Route {
       return { name: "connect" };
     case "welcome":
       return { name: "welcome" };
+    case "vicent":
+      // The rest of the address is the path inside Vicent (lib/vicent.ts).
+      return { name: "vicent" };
     case "trash":
       return { name: "trash" };
     case "tasks":

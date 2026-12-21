@@ -22,6 +22,7 @@ import type {
 } from "./local-ai";
 import type { Diff, NewTask, Task } from "./tasks";
 import type { PreviewInfo } from "./preview";
+import type { VicentStatus } from "./vicent";
 
 export class ApiError extends Error {
   constructor(
@@ -487,6 +488,16 @@ export const api = {
   action: (s: string, action: "pause" | "resume" | "stop" | "start") =>
     call<Session>("POST", `/api/v1/sessions/${id(s)}/${action}`),
   remove: (s: string, mode: DeleteMode) => call<void>("DELETE", `/api/v1/sessions/${id(s)}?mode=${mode}`),
+  /** The Vicent tab (lib/vicent.ts). check: look for a new release now. */
+  vicent: (check = false) => call<VicentStatus>("GET", `/api/v1/vicent${check ? "?check=1" : ""}`),
+  installVicent: () => call<VicentStatus>("POST", "/api/v1/vicent/install"),
+  cancelVicent: () => call<VicentStatus>("DELETE", "/api/v1/vicent/install"),
+  startVicent: () => call<VicentStatus>("POST", "/api/v1/vicent/start"),
+  restartVicent: () => call<VicentStatus>("POST", "/api/v1/vicent/restart"),
+  /** A one-minute link that opens Vicent at path, for this device. */
+  vicentLink: (path: string) => call<{ url: string }>("POST", "/api/v1/vicent/link", { path }),
+  removeVicent: (data: "keep" | "delete") => call<VicentStatus>("DELETE", `/api/v1/vicent?data=${data}`),
+  setVicentHidden: (hidden: boolean) => call<VicentStatus>("PUT", "/api/v1/vicent/menu", { hidden }),
   /** The session's web server ports, or why there is no preview. */
   preview: (s: string) => call<PreviewInfo>("GET", `/api/v1/sessions/${id(s)}/preview`),
   /** A one-minute link that opens port in the preview, for this device. */
