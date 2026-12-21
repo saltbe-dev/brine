@@ -300,9 +300,16 @@ copy's dev server starts where it can), then goes on; the copy's bar says when i
   are in it.
 - Open waits for the pictures up to 3 s; later ones go afterwards, one at a time:
   `PUT /api/brine/projects/{id}/frames/{fid}/still`, `image/png` (1280×800), answered 204.
-  Brine sends one for each frame whose `still` is false in `GET /api/brine/projects/{id}`,
-  when the session's server answers, checked every 30 s while the tunnel is up; each path is
-  tried once per link. 404 or 405: an older Vicent, not tried again for that link.
+  After each open, every frame of the project gets a fresh one once, over an old still too
+  (the paths in the zip excepted). Between opens, Brine sends one for each frame whose `still`
+  is false in `GET /api/brine/projects/{id}`, when the session's server answers, checked every
+  30 s while the tunnel is up; each path is tried once until the next open. 404 or 405: an
+  older Vicent, not tried again for that link.
+- A broken page gets no picture, in the zip or after: one that does not load, answers 5xx,
+  or shows a dev server's error overlay (`vite-error-overlay`, an open Next.js error dialog
+  in `nextjs-portal`, `#webpack-dev-server-client-overlay`; Nuxt's and Astro's error pages
+  answer 5xx). An old still of that frame stays as it was: the contract has no way to drop
+  one.
 - Pictures are taken with the person's own cookies for that preview (the ones the app's server
   already receives through Brine's preview proxy), kept in memory for 24 h and handed to the
   browser in the session's container on its standard input: never in a log, a command line,
