@@ -117,7 +117,7 @@ func TestBridgeScreenAlwaysOpens(t *testing.T) {
 		t.Fatalf("opened %+v", o)
 	}
 	p, _ := h.v.Project(o.Project)
-	if !slices.Equal(p.Stills, []string{"0.png", "1.png", "paths.json"}) {
+	if !slices.Equal(p.Stills, []string{"0.png", "0-phone.png", "1.png", "1-phone.png", "paths.json"}) {
 		t.Fatalf("stills %q", p.Stills)
 	}
 

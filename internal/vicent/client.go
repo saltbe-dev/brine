@@ -260,6 +260,13 @@ func (c *client) returned(ctx context.Context, id, head string) error {
 	return err
 }
 
+// undone tells Vicent an accepted head was undone in the session: its base
+// goes back to before that acceptance.
+func (c *client) undone(ctx context.Context, id, head string) error {
+	_, err := c.call(ctx, "POST", "/api/brine/projects/"+id+"/undone", map[string]string{"head": head}, nil, 200, 204)
+	return err
+}
+
 func (c *client) frame(ctx context.Context, id, name, path string) (FrameState, error) {
 	var f FrameState
 	_, err := c.call(ctx, "POST", "/api/brine/projects/"+id+"/frames", map[string]string{"name": name, "path": path}, &f, 200, 201)

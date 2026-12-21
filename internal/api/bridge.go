@@ -140,12 +140,13 @@ func (s *Server) bridgeGet(w http.ResponseWriter, r *http.Request) {
 }
 
 // bridgeReview: POST …/review ("Send to Brine"): fetches and compares;
-// nothing enters the session.
+// nothing enters the session. Review, accept and undo take ?start=1 to
+// resume a session that is off (else 409 session-off).
 func (s *Server) bridgeReview(w http.ResponseWriter, r *http.Request) {
 	if !s.needBridge(w, r) {
 		return
 	}
-	p, err := s.Bridge.Review(r.Context(), r.PathValue("project"), who(r))
+	p, err := s.Bridge.Review(r.Context(), r.PathValue("project"), who(r), r.URL.Query().Get("start") == "1")
 	if err != nil {
 		bridgeErr(w, err)
 		return
@@ -165,7 +166,7 @@ func (s *Server) bridgeAccept(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	res, err := s.Bridge.Accept(r.Context(), r.PathValue("project"), req.Head, who(r))
+	res, err := s.Bridge.Accept(r.Context(), r.PathValue("project"), req.Head, who(r), r.URL.Query().Get("start") == "1")
 	if err != nil {
 		bridgeErr(w, err)
 		return
@@ -187,7 +188,7 @@ func (s *Server) bridgeUndo(w http.ResponseWriter, r *http.Request) {
 	if !s.needBridge(w, r) {
 		return
 	}
-	res, err := s.Bridge.Undo(r.Context(), r.PathValue("project"), who(r))
+	res, err := s.Bridge.Undo(r.Context(), r.PathValue("project"), who(r), r.URL.Query().Get("start") == "1")
 	if err != nil {
 		bridgeErr(w, err)
 		return

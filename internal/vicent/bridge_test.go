@@ -187,6 +187,17 @@ func TestBridgeRoundTrip(t *testing.T) {
 	if strings.Contains(err.Error(), "very-secret") || len(h.v.Calls) != 0 {
 		t.Fatal("asked with a value, or after calling Vicent")
 	}
+	// By conversation: it opens without them, and the question stays.
+	ob, err := h.b.Open(ctx, OpenRequest{Session: "web", Paths: []string{"/login"}, WithoutSettings: true, By: "agent"})
+	if err != nil || !ob.SettingsAsked {
+		t.Fatalf("without settings: %+v %v", ob, err)
+	}
+	if p, _ := h.v.Project(ob.Project); len(p.Env) != 0 {
+		t.Fatal("settings sent without an answer")
+	}
+	if _, err := h.b.Open(ctx, OpenRequest{Session: "web", Paths: []string{"/login"}}); !errors.As(err, &q) {
+		t.Fatalf("the question is gone: %v", err)
+	}
 	// No: the screen opens all the same, and the question is not asked again.
 	o, err := h.b.Open(ctx, OpenRequest{Session: "web", Paths: []string{"/login", "/", "//evil.example", "/login"}, Settings: "no", By: "owner"})
 	if err != nil {
@@ -209,7 +220,7 @@ func TestBridgeRoundTrip(t *testing.T) {
 	before := h.git(dir, "rev-parse", "HEAD")
 
 	// The review changes nothing.
-	rv, err := h.b.Review(ctx, o.Project, "owner")
+	rv, err := h.b.Review(ctx, o.Project, "owner", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,14 +233,14 @@ func TestBridgeRoundTrip(t *testing.T) {
 
 	// The agent works: accepting waits.
 	h.ss.working["web"] = true
-	if _, err := h.b.Accept(ctx, o.Project, rv.Head, "owner"); !errors.Is(err, ErrAgentWorking) {
+	if _, err := h.b.Accept(ctx, o.Project, rv.Head, "owner", false); !errors.Is(err, ErrAgentWorking) {
 		t.Fatalf("accepted while the agent works: %v", err)
 	}
 	h.ss.working["web"] = false
-	if _, err := h.b.Accept(ctx, o.Project, strings.Repeat("a", 40), "owner"); !errors.Is(err, ErrReviewChanged) {
+	if _, err := h.b.Accept(ctx, o.Project, strings.Repeat("a", 40), "owner", false); !errors.Is(err, ErrReviewChanged) {
 		t.Fatalf("another head: %v", err)
 	}
-	res, err := h.b.Accept(ctx, o.Project, rv.Head, "owner")
+	res, err := h.b.Accept(ctx, o.Project, rv.Head, "owner", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,19 +253,40 @@ func TestBridgeRoundTrip(t *testing.T) {
 	if p, _ := h.v.Project(o.Project); p.Base != rv.Head {
 		t.Error("Vicent was not told what was accepted")
 	}
-	if _, err := h.b.Review(ctx, o.Project, "owner"); !errors.Is(err, ErrNothingNew) {
+	if _, err := h.b.Review(ctx, o.Project, "owner", false); !errors.Is(err, ErrNothingNew) {
 		t.Errorf("after accepting: %v", err)
 	}
 
 	// Undo.
-	if _, err := h.b.Undo(ctx, o.Project, "owner"); err != nil {
+	if _, err := h.b.Undo(ctx, o.Project, "owner", false); err != nil {
 		t.Fatal(err)
 	}
 	if read(dir, "app/login.tsx") != "export const Login = 1\n" || read(dir, "app/home.tsx") != "export const Home = 2\n" {
 		t.Fatal("undo")
 	}
-	if _, err := h.b.Undo(ctx, o.Project, "owner"); !errors.Is(err, ErrNothingToUndo) {
+	if _, err := h.b.Undo(ctx, o.Project, "owner", false); !errors.Is(err, ErrNothingToUndo) {
 		t.Errorf("undo twice: %v", err)
+	}
+	// Vicent's base is back to before: the changes are unsent again, and
+	// can be sent again, on a paused session once it is resumed.
+	if p, _ := h.v.Project(o.Project); p.Base != rv.Base {
+		t.Fatalf("Vicent's base %s, want %s", p.Base, rv.Base)
+	}
+	h.ss.status["web"] = store.StatusPaused
+	var off *SessionOffError
+	if _, err := h.b.Review(ctx, o.Project, "owner", false); !errors.As(err, &off) {
+		t.Fatalf("review on a paused session: %v", err)
+	}
+	rv2, err := h.b.Review(ctx, o.Project, "owner", true)
+	if err != nil || rv2.Head != rv.Head || rv2.Diff.Total != 1 {
+		t.Fatalf("sent again: %+v %v", rv2, err)
+	}
+	h.ss.status["web"] = store.StatusPaused
+	if _, err := h.b.Accept(ctx, o.Project, rv2.Head, "owner", false); !errors.As(err, &off) {
+		t.Fatalf("accept on a paused session: %v", err)
+	}
+	if _, err := h.b.Accept(ctx, o.Project, rv2.Head, "owner", true); err != nil || read(dir, "app/login.tsx") != "export const Login = 2\n" {
+		t.Fatalf("accepted again: %v", err)
 	}
 
 	// Opening again with unsent changes asks first; replace updates the copy.
@@ -297,11 +329,11 @@ func TestBridgeConflict(t *testing.T) {
 		t.Fatal(err)
 	}
 	write(t, dir, "app/login.tsx", "export const Login = 'session'\n") // uncommitted
-	rv, err := h.b.Review(ctx, o.Project, "owner")
+	rv, err := h.b.Review(ctx, o.Project, "owner", false)
 	if err != nil || !slices.Equal(rv.Conflicts, []string{"app/login.tsx"}) {
 		t.Fatalf("review %+v %v", rv, err)
 	}
-	_, err = h.b.Accept(ctx, o.Project, rv.Head, "owner")
+	_, err = h.b.Accept(ctx, o.Project, rv.Head, "owner", false)
 	var ce *session.ConflictError
 	if !errors.As(err, &ce) {
 		t.Fatalf("accept: %v", err)
@@ -341,7 +373,7 @@ func TestBridgeRefusals(t *testing.T) {
 	if _, err := h.b.Open(ctx, OpenRequest{Session: "web", Settings: "no"}); !errors.Is(err, ErrNotInstalled) {
 		t.Fatalf("not installed: %v", err)
 	}
-	if _, err := h.b.Review(ctx, "p9", "owner"); !errors.Is(err, ErrNoLink) {
+	if _, err := h.b.Review(ctx, "p9", "owner", false); !errors.Is(err, ErrNoLink) {
 		t.Fatalf("unknown project: %v", err)
 	}
 }

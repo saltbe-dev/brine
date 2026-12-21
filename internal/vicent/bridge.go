@@ -94,8 +94,10 @@ type Link struct {
 	At   time.Time `json:"at"`
 	// Accepted is the last acceptance, while it can be undone.
 	Accepted *Accepted `json:"accepted,omitempty"`
-	// Unconfirmed is a head accepted that Vicent was not told of yet.
+	// Unconfirmed is a head accepted that Vicent was not told of yet;
+	// Undone one whose undoing Vicent was not told of yet.
 	Unconfirmed string `json:"unconfirmed,omitempty"`
+	Undone      string `json:"undone,omitempty"`
 	// DevPort is the session's dev server, left out of the tunnel.
 	DevPort int `json:"dev_port,omitempty"`
 	// Settings is the person's answer to using the app's .env settings in
@@ -121,6 +123,10 @@ type Pending struct {
 	Head        string       `json:"head"`
 	Diff        session.Diff `json:"diff"`
 	Conflicts   []string     `json:"conflicts"`
+	// Uncommitted: Vicent's changes cannot be told apart from the session's
+	// own uncommitted edits: accepting leaves everything in the work tree,
+	// with no commit.
+	Uncommitted bool `json:"uncommitted"`
 	// Working: the session's agent is at work; accepting waits for it.
 	Working bool `json:"working"`
 	// By the agent (a proposal) or the person (Send to Brine).
@@ -342,6 +348,9 @@ type OpenRequest struct {
 	Settings string
 	// StartSession resumes or starts the session when it is off.
 	StartSession bool
+	// WithoutSettings opens without the app's settings when the person was
+	// not asked yet, and leaves the question for them (by conversation).
+	WithoutSettings bool
 	By           string
 }
 
@@ -357,6 +366,9 @@ type Opened struct {
 	// Stills: pictures of the screens sent, shown while Vicent prepares.
 	Stills   int    `json:"stills"`
 	Settings string `json:"settings,omitempty"`
+	// SettingsAsked: the app has settings the person was not asked about;
+	// it opened without them.
+	SettingsAsked bool `json:"settings_unanswered,omitempty"`
 }
 
 // cleanPaths keeps paths on the site: "/…", no scheme or host, at most 20.
@@ -435,7 +447,10 @@ func (b *Bridge) Open(ctx context.Context, r OpenRequest) (o Opened, err error) 
 	}
 	if answer == "" {
 		if files, _, err := ws.Settings(ctx, dir); err == nil && len(files) > 0 {
-			return o, &SettingsQuestion{Files: files}
+			if !r.WithoutSettings {
+				return o, &SettingsQuestion{Files: files}
+			}
+			o.SettingsAsked = true
 		}
 	}
 	b.step(x.ID, "open", "starting", nil)
@@ -521,7 +536,7 @@ func cleanFiles(in []string) []string {
 
 // Review fetches what Vicent changed in a project and compares it with the
 // session's work. Nothing enters the session's code before Accept.
-func (b *Bridge) Review(ctx context.Context, project, by string) (p *Pending, err error) {
+func (b *Bridge) Review(ctx context.Context, project, by string, start bool) (p *Pending, err error) {
 	l, ok := b.LinkFor(ctx, project)
 	if !ok {
 		return nil, ErrNoLink
@@ -534,6 +549,9 @@ func (b *Bridge) Review(ctx context.Context, project, by string) (p *Pending, er
 		b.step(x.ID, "review", map[bool]string{true: "done", false: "failed"}[err == nil], err, project)
 		b.audit(ctx, by, "review_from_vicent", x.Name, "", err)
 	}()
+	if err := b.sessionOn(ctx, x, start); err != nil {
+		return nil, err
+	}
 	ws, err := b.Sessions.Workspace(ctx, x.ID)
 	if err != nil {
 		return nil, err
@@ -567,7 +585,7 @@ func (b *Bridge) Review(ctx context.Context, project, by string) (p *Pending, er
 		return nil, err
 	}
 	p = &Pending{Project: project, Session: x.ID, SessionName: x.Name, Base: l.Base, Head: head, Diff: rv.Diff,
-		Conflicts: rv.Conflicts, Working: b.Sessions.Working(x.ID), By: by, At: time.Now()}
+		Conflicts: rv.Conflicts, Uncommitted: rv.Uncommitted, Working: b.Sessions.Working(x.ID), By: by, At: time.Now()}
 	b.mu.Lock()
 	if b.reviews == nil {
 		b.reviews = map[string]*Pending{}
@@ -624,6 +642,11 @@ func (b *Bridge) Dismiss(project string) { b.dropReview(project, "dismissed") }
 
 // confirm tells Vicent of a head accepted earlier that it did not hear of.
 func (b *Bridge) confirm(ctx context.Context, c *client, l Link) {
+	if l.Undone != "" {
+		if err := c.undone(ctx, l.Project, l.Undone); err == nil {
+			_, _ = b.updateLink(ctx, l.ID, func(l *Link) { l.Undone = "" })
+		}
+	}
 	if l.Unconfirmed == "" {
 		return
 	}
@@ -638,11 +661,14 @@ type Result struct {
 	Commit  string `json:"commit,omitempty"`
 	Files   int    `json:"files"`
 	CanUndo bool   `json:"can_undo"`
+	// Uncommitted: the changes went into the work tree without a commit
+	// (they could not be told apart from the session's own edits).
+	Uncommitted bool `json:"uncommitted,omitempty"`
 }
 
 // Accept brings a reviewed head into the session: one commit on its
 // branch. With a conflict nothing changes (a *session.ConflictError).
-func (b *Bridge) Accept(ctx context.Context, project, head, by string) (res Result, err error) {
+func (b *Bridge) Accept(ctx context.Context, project, head, by string, start bool) (res Result, err error) {
 	p, ok := b.PendingReview(project)
 	if !ok {
 		return res, ErrNoReview
@@ -658,6 +684,11 @@ func (b *Bridge) Accept(ctx context.Context, project, head, by string) (res Resu
 	defer func() {
 		b.audit(ctx, by, "accept_from_vicent", p.SessionName, fmt.Sprintf("%d files, %s..%s", p.Diff.Total, short(p.Base), short(head)), err)
 	}()
+	if x, err := b.Sessions.Get(ctx, p.Session); err != nil {
+		return res, err
+	} else if err := b.sessionOn(ctx, x, start); err != nil {
+		return res, err
+	}
 	if b.Sessions.Working(p.Session) {
 		return res, ErrAgentWorking
 	}
@@ -681,14 +712,14 @@ func (b *Bridge) Accept(ctx context.Context, project, head, by string) (res Resu
 	res.Commit, res.Files = a.Commit, p.Diff.Total
 	_, err = b.updateLink(ctx, l.ID, func(l *Link) {
 		l.Base, l.Unconfirmed = head, head
-		if a.Commit != "" {
+		if a.Tree != "" {
 			l.Accepted = &Accepted{Base: p.Base, Head: head, Commit: a.Commit, Files: p.Diff.Total, At: time.Now()}
 		}
 	})
 	if err != nil {
 		return res, err
 	}
-	res.CanUndo = a.Commit != ""
+	res.CanUndo, res.Uncommitted = a.Tree != "", a.Tree != "" && a.Commit == ""
 	l.Unconfirmed = head
 	b.confirm(ctx, b.client(), l)
 	b.dropReview(project, "accepted")
@@ -697,7 +728,7 @@ func (b *Bridge) Accept(ctx context.Context, project, head, by string) (res Resu
 
 // Undo takes the last accepted changes out of the session again, with a
 // new commit; the session's later work stays.
-func (b *Bridge) Undo(ctx context.Context, project, by string) (res Result, err error) {
+func (b *Bridge) Undo(ctx context.Context, project, by string, start bool) (res Result, err error) {
 	l, ok := b.LinkFor(ctx, project)
 	if !ok || l.Accepted == nil {
 		return res, ErrNothingToUndo
@@ -708,6 +739,9 @@ func (b *Bridge) Undo(ctx context.Context, project, by string) (res Result, err 
 	}
 	res.Session = x.Name
 	defer func() { b.audit(ctx, by, "undo_from_vicent", x.Name, "", err) }()
+	if err := b.sessionOn(ctx, x, start); err != nil {
+		return res, err
+	}
 	if b.Sessions.Working(x.ID) {
 		return res, ErrAgentWorking
 	}
@@ -719,9 +753,30 @@ func (b *Bridge) Undo(ctx context.Context, project, by string) (res Result, err 
 	if err != nil && !errors.Is(err, session.ErrNothing) {
 		return res, err
 	}
-	res.Commit, res.Files = a.Commit, l.Accepted.Files
-	_, err = b.updateLink(ctx, l.ID, func(l *Link) { l.Accepted = nil })
-	return res, err
+	res.Commit, res.Files, res.Uncommitted = a.Commit, l.Accepted.Files, a.Tree != "" && a.Commit == ""
+	// Vicent's base goes back to before the acceptance: its changes count
+	// as unsent again, and can be sent again.
+	undone := *l.Accepted
+	l, err = b.updateLink(ctx, l.ID, func(l *Link) {
+		l.Base, l.Unconfirmed, l.Undone, l.Accepted = undone.Base, "", undone.Head, nil
+	})
+	if err != nil {
+		return res, err
+	}
+	b.confirm(ctx, b.client(), l)
+	return res, nil
+}
+
+// sessionOn makes sure the session runs: resumed or started when start
+// (the person asked), else a *SessionOffError.
+func (b *Bridge) sessionOn(ctx context.Context, x store.Session, start bool) error {
+	if x.Status == store.StatusRunning {
+		return nil
+	}
+	if !start {
+		return &SessionOffError{State: x.Status}
+	}
+	return b.Sessions.Wake(ctx, x.ID)
 }
 
 // HandToAgent gives a review with conflicts to the session's agent: it is
@@ -889,7 +944,7 @@ func (b *Bridge) Propose(ctx context.Context, sessionName, by string) (*Pending,
 	if !ok {
 		return nil, ErrNoLink
 	}
-	p, err := b.Review(ctx, l.Project, by)
+	p, err := b.Review(ctx, l.Project, by, false)
 	if err != nil {
 		return nil, err
 	}
@@ -918,9 +973,10 @@ func likelyPort(ports []int) int {
 // MaxStills bounds the stills sent with a copy, all together.
 const MaxStills = 20 << 20
 
-// stills takes a picture of each screen (at most 5) as the session's own
-// server shows it, for Vicent to show at once: a zip of "<n>.png" and
-// "paths.json" ({"0.png":"/login"}). Any that fails is left out.
+// stills takes pictures of each screen (at most 5) as the session's own
+// server shows it, for Vicent to show at once: a zip of "<n>.png"
+// (1280×800), "<n>-phone.png" (390×844) and "paths.json"
+// ({"0.png":"/login","0-phone.png":"/login"}). Any that fails is left out.
 func stills(ctx context.Context, ws session.Workspace, port int, paths []string) ([]byte, int) {
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
@@ -930,21 +986,32 @@ func stills(ctx context.Context, ws session.Workspace, port int, paths []string)
 		if i == 5 {
 			break
 		}
-		png, err := ws.Still(ctx, port, p, 1280, 800)
-		if err != nil || total+len(png) > MaxStills {
-			continue
+		for _, size := range []struct {
+			suffix string
+			w, h   int
+		}{{"", 1280, 800}, {"-phone", 390, 844}} {
+			png, err := ws.Still(ctx, port, p, size.w, size.h)
+			if err != nil || total+len(png) > MaxStills {
+				continue
+			}
+			name := strconv.Itoa(i) + size.suffix + ".png"
+			w, err := zw.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store})
+			if err != nil {
+				continue
+			}
+			_, _ = w.Write(png)
+			names[name] = p
+			total += len(png)
 		}
-		name := strconv.Itoa(i) + ".png"
-		w, err := zw.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store})
-		if err != nil {
-			continue
-		}
-		_, _ = w.Write(png)
-		names[name] = p
-		total += len(png)
 	}
 	if len(names) == 0 {
 		return nil, 0
+	}
+	shots := 0
+	for n := range names {
+		if !strings.HasSuffix(n, "-phone.png") {
+			shots++
+		}
 	}
 	m, _ := json.Marshal(names)
 	if w, err := zw.Create("paths.json"); err == nil {
@@ -953,7 +1020,7 @@ func stills(ctx context.Context, ws session.Workspace, port int, paths []string)
 	if zw.Close() != nil {
 		return nil, 0
 	}
-	return buf.Bytes(), len(names)
+	return buf.Bytes(), max(shots, 1)
 }
 
 // sendSettings gives the app's settings to Vicent for the project, when the

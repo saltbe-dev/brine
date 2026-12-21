@@ -50,6 +50,8 @@ type Project struct {
 	// Env is what Brine gave for the dev server (contract v1.1); Stills the
 	// names in the stills part.
 	Env    map[string]string
+	// before is each accepted head's earlier base, for undone.
+	before map[string]string
 	Stills []string
 	repo   string
 	tun    *tunnel
@@ -164,6 +166,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	mux.HandleFunc("GET /api/brine/projects/{id}", s.with(s.get))
 	mux.HandleFunc("GET /api/brine/projects/{id}/bundle", s.with(s.bundle))
 	mux.HandleFunc("POST /api/brine/projects/{id}/returned", s.with(s.returned))
+	mux.HandleFunc("POST /api/brine/projects/{id}/undone", s.with(s.undone))
 	mux.HandleFunc("POST /api/brine/projects/{id}/frames", s.with(s.frames))
 	mux.HandleFunc("POST /api/brine/projects/{id}/ask", s.with(s.ask))
 	mux.HandleFunc("POST /api/brine/projects/{id}/cancel", s.with(func(w http.ResponseWriter, r *http.Request, p *Project) {
@@ -366,7 +369,23 @@ func (s *Server) returned(w http.ResponseWriter, r *http.Request, p *Project) {
 		http.Error(w, "unknown head", 409)
 		return
 	}
+	if p.before == nil {
+		p.before = map[string]string{}
+	}
+	p.before[req.Head] = p.Base
 	p.Base = req.Head
+	reply(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) undone(w http.ResponseWriter, r *http.Request, p *Project) {
+	var req struct {
+		Head string `json:"head"`
+	}
+	if json.NewDecoder(r.Body).Decode(&req) != nil || req.Head == "" || p.before[req.Head] == "" || p.Base != req.Head {
+		http.Error(w, "not the last accepted head", 409)
+		return
+	}
+	p.Base = p.before[req.Head]
 	reply(w, 200, map[string]bool{"ok": true})
 }
 
