@@ -3,12 +3,13 @@
 Brine's notable changes. Versions are tagged when a release is made; until then the next
 version is listed as unreleased.
 
-## Unreleased
+## 0.9.0 (2026-12-22)
 
 - **Calling Brine, Calling Chip.** While a tool runs, Brine's chat shows who it calls:
   Brine's mascot, or Chip's for the memory tools while Chip is on, with three waving dots.
   The chevron opens the call's details. With reduced motion the mascots and dots stay still.
-  Chip's mascot also marks the Chip card in Settings.
+  The mascot stands where Brine's avatar was. Chip's mascot also marks the Chip card in
+  Settings.
 - **Chip's vault protocol version.** Brine sends the protocol version its vault speaks. When
   Chip's server is older than that, the Chip card says it will work after Chip's update,
   and Brine tries again an hour later instead of in a loop.

@@ -612,12 +612,17 @@ function BrineReply({
   const last = m.parts[m.parts.length - 1];
   const waiting = live && (m.parts.length === 0 || last!.type === "tool");
   // A running call already shows who it calls: no second indicator under it.
-  const calling = waiting && !(last?.type === "tool" && last.status === "running");
+  const running = last?.type === "tool" && last.status === "running";
+  const calling = waiting && !running;
+  // While a mascot says who is called, it stands where the avatar was.
+  const mascot = live && (calling || running);
   return (
     <div className="chat-brine">
-      <span className={cn("brine-avatar", live && "busy")} aria-hidden>
-        <BrineCube size={18} />
-      </span>
+      {mascot ? null : (
+        <span className={cn("brine-avatar", live && "busy")} aria-hidden>
+          <BrineCube size={18} />
+        </span>
+      )}
       <div className="min-w-0 flex-1 space-y-3">
         {movedTo ? <p className="label">Continued with {CLI_NAME[movedTo]}</p> : null}
         {m.parts.map((p, i) =>
