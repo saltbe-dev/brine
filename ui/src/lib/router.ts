@@ -4,8 +4,15 @@ import { useSyncExternalStore } from "react";
 const listeners = new Set<() => void>();
 window.addEventListener("popstate", () => listeners.forEach((l) => l()));
 
+/** Asked before leaving the page (unsaved edits in the Files tab); false stays. */
+let leaveGuard: (() => boolean) | null = null;
+export function setLeaveGuard(g: (() => boolean) | null): void {
+  leaveGuard = g;
+}
+
 export function navigate(path: string, replace = false): void {
   if (path === location.pathname) return;
+  if (leaveGuard && !leaveGuard()) return;
   if (replace) history.replaceState(null, "", path);
   else history.pushState(null, "", path);
   listeners.forEach((l) => l());

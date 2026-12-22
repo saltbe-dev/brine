@@ -38,7 +38,8 @@ import { Meter, StatusChip } from "../components/status";
 import { MenuButton, type MenuItem } from "../components/menu";
 import { AskBrineButton } from "../components/shell";
 import { dock, useDock } from "../lib/brine-dock";
-import { isShellId, MAIN_TAB, PREVIEW_TAB, resolveTab, shellLabel, tabAfterClose } from "../lib/shells";
+import { FILES_TAB, isShellId, MAIN_TAB, PREVIEW_TAB, resolveTab, shellLabel, tabAfterClose } from "../lib/shells";
+import { FilesPane } from "../components/files";
 import { PreviewBoundary, PreviewPane } from "../components/preview";
 
 /** The terminal palette follows the theme's terminal background. */
@@ -127,6 +128,12 @@ export function TerminalPage({ name, onError }: { name: string; onError: (m: str
 
   const ahead = useAhead(session);
   const shellTabs = useShells(session, onError);
+  const [filesDirty, setFilesDirty] = useState(false);
+  /** The session whose Files tab was opened: it stays mounted from then on. */
+  const [filesSeen, setFilesSeen] = useState("");
+  useEffect(() => {
+    if (shellTabs.active === FILES_TAB && session) setFilesSeen(session.id);
+  }, [shellTabs.active, session?.id]);
   // `exit` in a shell ends its tmux session: drop the tab instead of leaving a dead one.
   const { active: activeTab, forget } = shellTabs;
   useEffect(() => {
@@ -268,8 +275,23 @@ export function TerminalPage({ name, onError }: { name: string; onError: (m: str
           </span>
           {session ? <MenuButton label="Session actions" items={menu} /> : null}
         </header>
-        {session?.status === "running" ? <ShellTabs session={session} tabs={shellTabs} /> : null}
-        {session?.status === "running" && shellTabs.active === PREVIEW_TAB ? (
+        {session?.status === "running" ? (
+          <ShellTabs session={session} tabs={shellTabs} filesDirty={filesDirty} />
+        ) : null}
+        {session?.status === "running" && filesSeen === session.id ? (
+          // Kept behind the other tabs once opened, so unsaved edits stay.
+          <div className={cn("min-h-0 flex-1 flex-col", shellTabs.active === FILES_TAB ? "flex" : "hidden")}>
+            <FilesPane
+              key={session.id}
+              session={session}
+              active={shellTabs.active === FILES_TAB}
+              onError={onError}
+              onDirty={setFilesDirty}
+            />
+          </div>
+        ) : null}
+        {session?.status === "running" && shellTabs.active === FILES_TAB ? null : session?.status === "running" &&
+          shellTabs.active === PREVIEW_TAB ? (
           // A failing preview never takes the terminal or this page with it.
           <PreviewBoundary key={session.id}>
             <PreviewPane session={session} onError={onError} />
@@ -375,10 +397,11 @@ function useShells(session: Session | undefined, onError: (m: string) => void): 
 
   useEffect(() => {
     setShells([]);
-    // /s/<name>#preview opens on the preview (after changes from Vicent came in).
-    if (sid && location.hash === "#preview") {
+    // /s/<name>#preview opens on the preview (after changes from Vicent came in); #files on the files.
+    if (sid && (location.hash === "#preview" || location.hash === "#files")) {
+      const tab = location.hash === "#files" ? FILES_TAB : PREVIEW_TAB;
       history.replaceState(null, "", location.pathname + location.search);
-      setActive(PREVIEW_TAB);
+      setActive(tab);
     } else setActive(MAIN_TAB);
     if (!sid) return;
     let live = true;
@@ -425,7 +448,7 @@ function useShells(session: Session | undefined, onError: (m: string) => void): 
 }
 
 /** Tabs above the terminal: the CLI first, then the shells opened next to it. */
-function ShellTabs({ session, tabs }: { session: Session; tabs: ShellTabsState }) {
+function ShellTabs({ session, tabs, filesDirty }: { session: Session; tabs: ShellTabsState; filesDirty: boolean }) {
   const readOnly = useReadOnly();
   const tab = (id: string, label: string, icon: ReactNode, closable: boolean) => (
     <div
@@ -465,6 +488,19 @@ function ShellTabs({ session, tabs }: { session: Session; tabs: ShellTabsState }
       {tab(MAIN_TAB, session.cli, <CliCube cli={session.cli} status={session.status} size={14} />, false)}
       {tabs.shells.map((id) => tab(id, shellLabel(id), <Icon name="term" size={14} />, true))}
       {tab(PREVIEW_TAB, "Preview", <Icon name="monitor" size={14} />, false)}
+      {tab(
+        FILES_TAB,
+        "Files",
+        filesDirty ? (
+          <span className="relative inline-flex">
+            <Icon name="file" size={14} />
+            <i className="absolute -top-0.5 -right-0.5 size-1.5 rounded-full bg-[var(--wait)]" aria-label="unsaved" />
+          </span>
+        ) : (
+          <Icon name="file" size={14} />
+        ),
+        false,
+      )}
       {!readOnly ? (
         <button
           type="button"

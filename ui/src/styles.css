@@ -60,6 +60,17 @@
   --primary: #f4f4f5;
   --on-primary: #0f0f10;
   --term-bg: #0a0a0b;
+  /* The Files tab's editor (components/code-editor.ts). */
+  --editor-bg: var(--term-bg);
+  --editor-sel: rgb(130 197 230 / 0.25);
+  --editor-size: 13px;
+  --syn-kw: #c4a7fa;
+  --syn-str: #86efc4;
+  --syn-num: #fcb87a;
+  --syn-comment: #77777c;
+  --syn-fn: #82c5e6;
+  --syn-type: #f5c86a;
+  --syn-prop: #e2a5c8;
   --r-sm: 8px;
   --r-md: 12px;
   --r-lg: 18px;
@@ -136,6 +147,15 @@
   --primary: #0f0f10;
   --on-primary: #fafafa;
   --term-bg: #18181b;
+  --editor-bg: #ffffff;
+  --editor-sel: rgb(37 99 235 / 0.16);
+  --syn-kw: #7c3aed;
+  --syn-str: #0f7a55;
+  --syn-num: #b4530f;
+  --syn-comment: #8e8e93;
+  --syn-fn: #1d6fa5;
+  --syn-type: #a16207;
+  --syn-prop: #9d2f6b;
   --shadow-pop: 0 24px 60px -12px rgb(15 15 16 / 0.22), 0 0 0 1px rgb(15 15 16 / 0.06);
   color-scheme: light;
 }
@@ -2593,4 +2613,16 @@ body {
 /* An account Brine was sent to (Settings → Accounts#id). */
 .account-here {
   box-shadow: inset 3px 0 0 var(--primary);
+}
+
+/* Files tab: iOS zooms into text smaller than 16px when it gets the focus. */
+@media (pointer: coarse) {
+  :root {
+    --editor-size: 15px;
+  }
+}
+@supports (-webkit-touch-callout: none) {
+  :root {
+    --editor-size: 16px;
+  }
 }
