@@ -3,6 +3,19 @@
 Brine's notable changes. Versions are tagged when a release is made; until then the next
 version is listed as unreleased.
 
+## Unreleased
+
+- **Files tab.** A session's screen has a **Files** tab next to its terminals and Preview: the
+  clone as a tree (`.git` hidden, `node_modules` and other tool folders dimmed and closed) and
+  an editor with highlighting, line numbers and **Ctrl+S**/**⌘S**. Create, rename and delete
+  files and folders. Edits enter the session without a commit; unsaved ones are marked, kept
+  across tabs and asked about before leaving. If the file changes on disk meanwhile (the agent
+  edited it), the editor offers **Reload from disk** or **Overwrite**. Values in `.env` files
+  are hidden until you press their eye, and saving a `.env` git would commit offers to add it
+  to `.gitignore`. Binary files and files over 1 MB show their size instead. On phones the
+  tree is a list and the editor gets the whole screen. View-only devices can read but not
+  edit, and never open a `.env`. See [files-tab.md](docs/files-tab.md).
+
 ## 0.8.0 (2026-12-21)
 
 - **Open in Vicent.** A session's preview has **Open in Vicent**: the site's screens open in
