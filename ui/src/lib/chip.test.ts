@@ -26,6 +26,11 @@ describe("chipView", () => {
     expect(chipView({ ...off, has_chip: false, products: [] })).toEqual({ kind: "showcase", action: "get" });
     expect(chipView({ ...off, enabled: false })).toEqual({ kind: "showcase", action: "use" });
   });
+  it("frames Chip while the account may only export its notes", () => {
+    const lost = { ...base, active: false, has_chip: false, products: [] };
+    expect(chipView({ ...lost, export: { until: "2027-01-21T00:00:00Z", notes: "vault" } })).toEqual({ kind: "frame" });
+    expect(chipView(lost)).toEqual({ kind: "showcase", action: "get" });
+  });
 });
 
 describe("readChipMessage", () => {
@@ -35,6 +40,8 @@ describe("readChipMessage", () => {
   it("takes Chip's messages from its frame and origin only", () => {
     expect(readChipMessage(msg({ type: "chip:ready" }), origin, frame)).toBe("ready");
     expect(readChipMessage(msg({ type: "chip:need-ticket" }), origin, frame)).toBe("need-ticket");
+    expect(readChipMessage(msg({ type: "chip:open-account" }), origin, frame)).toBe("open-account");
+    expect(readChipMessage(msg({ type: "chip:open-account" }, "https://evil.example"), origin, frame)).toBeNull();
     // Another window, even on Chip's origin; another origin, even from the frame.
     expect(readChipMessage(msg({ type: "chip:need-ticket" }, origin, { other: 1 }), origin, frame)).toBeNull();
     expect(readChipMessage(msg({ type: "chip:need-ticket" }, "https://evil.example"), origin, frame)).toBeNull();

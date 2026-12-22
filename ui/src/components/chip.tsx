@@ -11,6 +11,7 @@ export type ChipState =
   | "sign-in"
   | "grant"
   | "no-chip"
+  | "export"
   | "online"
   | "vault-offline"
   | "vault-connecting"
@@ -23,7 +24,7 @@ export function chipState(st: ChipStatus): ChipState {
   if (!st.enabled) return "off";
   if (!st.signed_in) return "sign-in";
   if (!st.scope) return "grant";
-  if (!st.has_chip) return "no-chip";
+  if (!st.has_chip) return st.export ? "export" : "no-chip";
   if (st.vault?.state === "replaced") return "replaced";
   if (st.vault?.state === "old-server") return "old-server";
   const h = st.health;
@@ -49,6 +50,7 @@ function VaultLine({ v }: { v: ChipVault }) {
     replaced: "Another computer took over this account's notes.",
     cloud: "This account keeps its notes in Chip's cloud.",
     "old-server": "Waiting for Chip's update.",
+    ended: "Chip ended for this account: the notes stay here, sealed, until it has Chip again.",
   };
   return (
     <p className="sub mt-3 text-[12px]" aria-label="Notes on this computer">
@@ -73,7 +75,11 @@ export function ChipView({
   onSignIn: () => void;
 }) {
   const state = chipState(st);
+  const until = st.export
+    ? new Date(st.export.until).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })
+    : "";
   const line: Record<ChipState, string> = {
+    export: `Your Chip subscription ended. Until ${until} you can export your notes, in the Chip tab. Sessions use Brine's own memory.`,
     off: "Your agents' memory, kept by Chip instead of Brine. Needs Chip on your Saltbe account.",
     "sign-in": "Sign in with Saltbe above to use Chip.",
     grant: "Sign in to Saltbe again to let Brine use Chip.",
@@ -95,7 +101,8 @@ export function ChipView({
     state === "replaced" ||
     state === "old-server" ||
     state === "unreachable" ||
-    state === "no-chip";
+    state === "no-chip" ||
+    state === "export";
   return (
     <section className="card p-5" aria-label="Chip">
       <div className="flex flex-wrap items-center gap-3">
@@ -121,7 +128,7 @@ export function ChipView({
           <Icon name="user" size={14} /> Sign in again
         </button>
       ) : null}
-      {state === "no-chip" && st.account_page ? (
+      {(state === "no-chip" || state === "export") && st.account_page ? (
         <a
           className="link mt-2 inline-block text-[12px]"
           href={st.account_page}
@@ -131,7 +138,7 @@ export function ChipView({
           Your Saltbe account
         </a>
       ) : null}
-      {st.active ? (
+      {st.active || st.export ? (
         // Chip opens inside Brine, in its tab: never in another window.
         <button type="button" className="btn sm mt-3" onClick={() => navigate("/chip")}>
           <Mascot size={9} /> Open Chip

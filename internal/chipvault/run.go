@@ -30,6 +30,9 @@ var (
 	// ErrOldServer: Chip's server does not speak this vault's protocol
 	// yet; it will once it is updated.
 	ErrOldServer = errors.New("Chip's server is older than this Brine: it will work after its update")
+	// ErrNoProduct: the account no longer has Chip, and its time to export
+	// its notes is over (or it never had Chip). The notes stay here, sealed.
+	ErrNoProduct = errors.New("this Saltbe account no longer has Chip")
 )
 
 // CheckServer accepts https, and http only to this computer.
@@ -95,6 +98,8 @@ type Runner struct {
 	conn     bool
 	lastSync time.Time
 	lastErr  string
+	mode     string
+	until    time.Time
 }
 
 // State is what the Chip card shows about the vault: never what it keeps.
@@ -102,14 +107,21 @@ type State struct {
 	Connected bool      `json:"connected"`
 	LastSync  time.Time `json:"last_sync,omitzero"`
 	Error     string    `json:"error,omitempty"`
+	// Mode is ModeExport while the account may only export its notes,
+	// until ExportUntil.
+	Mode        string    `json:"mode,omitempty"`
+	ExportUntil time.Time `json:"export_until,omitzero"`
 }
 
 // State reads the runner's state.
 func (r *Runner) State() State {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return State{Connected: r.conn, LastSync: r.lastSync, Error: r.lastErr}
+	return State{Connected: r.conn, LastSync: r.lastSync, Error: r.lastErr, Mode: r.mode, ExportUntil: r.until}
 }
+
+// writes is what the vault refuses while the account may only export.
+func writes(op string) bool { return op == OpPut || op == OpCommit || op == OpReset }
 
 func (r *Runner) set(conn bool, err error, synced bool) {
 	r.mu.Lock()
@@ -195,6 +207,11 @@ func (r *Runner) Run(ctx context.Context) error {
 				}
 				return ErrReplaced
 			}
+			if errors.As(err, &he) && he.code == http.StatusForbidden && he.kind == "no_product" {
+				// No Chip, and no time left to export: polling again
+				// changes nothing until the account has Chip again.
+				return ErrNoProduct
+			}
 			r.set(false, err, false)
 			wait := backoff
 			if errors.As(err, &he) && he.retryLong {
@@ -219,8 +236,23 @@ func (r *Runner) Run(ctx context.Context) error {
 			r.Log.Info("chip vault: connected", "server", r.Server)
 		}
 		backoff = first
+		r.mu.Lock()
+		if r.mode != batch.Mode {
+			r.mode, r.until = batch.Mode, time.Time{}
+			if batch.Mode == ModeExport {
+				r.until = time.Unix(batch.ExportUntil, 0)
+				r.Log.Warn("chip vault: the Chip subscription ended: Chip only reads these notes now, to export them", "until", r.until)
+			}
+		}
+		mode := r.mode
+		r.mu.Unlock()
 		replies = replies[:0]
 		for _, req := range batch.Requests {
+			if mode == ModeExport && writes(req.Op) {
+				// Chip never asks it then; the vault refuses it anyway.
+				replies = append(replies, Reply{ID: req.ID, Error: "this account may only export its notes now"})
+				continue
+			}
 			replies = append(replies, r.Store.Handle(req))
 		}
 		r.set(true, nil, len(batch.Requests) > 0)

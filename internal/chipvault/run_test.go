@@ -23,6 +23,7 @@ type fakeChip struct {
 	replies []Reply
 	vaults  map[string]bool
 	protos  []int
+	mode    string // every batch's mode (ModeExport: the account may only export)
 }
 
 func (f *fakeChip) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -52,7 +53,7 @@ func (f *fakeChip) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if len(f.batches) > 0 {
 		b := f.batches[0]
 		f.batches = f.batches[1:]
-		_ = json.NewEncoder(w).Encode(Batch{Requests: b})
+		_ = json.NewEncoder(w).Encode(Batch{Requests: b, Mode: f.mode, ExportUntil: 1_900_000_000})
 		return
 	}
 	if f.final != 0 {
@@ -194,5 +195,41 @@ func TestCheckServer(t *testing.T) {
 		if CheckServer(bad) == nil {
 			t.Error("accepted", bad)
 		}
+	}
+}
+
+// In export mode the vault keeps answering reads and refuses every write;
+// when the time to export is over (403 no_product) it stops for good.
+func TestRunReadsOnlyInExportModeAndStopsAfterIt(t *testing.T) {
+	put := Request{ID: 1, Op: OpPut, Blobs: []Blob{{Ref: Ref{Index: 0, Gen: 1}, Data: []byte("sealed")}}}
+	f := &fakeChip{mode: ModeExport, batches: [][]Request{{put, {ID: 2, Op: OpCommit, Manifest: []byte("m")}, {ID: 3, Op: OpReset}, {ID: 4, Op: OpManifest}}},
+		final: http.StatusForbidden, kind: "no_product"}
+	r := runner(t, f, func(context.Context) (string, error) { return "at", nil })
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := r.Run(ctx); !errors.Is(err, ErrNoProduct) {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.replies) != 4 {
+		t.Fatalf("replies: %+v", f.replies)
+	}
+	for _, rp := range f.replies[:3] {
+		if rp.Error == "" {
+			t.Fatalf("a write in export mode: %+v", rp)
+		}
+	}
+	if f.replies[3].Error != "" {
+		t.Fatalf("a read refused: %+v", f.replies[3])
+	}
+	if len(f.protos) != 2 {
+		t.Fatal("polled again after the time to export was over:", len(f.protos))
+	}
+	if m, _ := r.Store.Manifest(); m != nil {
+		t.Fatal("the vault changed in export mode")
+	}
+	if _, err := r.Store.Get([]Ref{{Index: 0, Gen: 1}}); err == nil {
+		t.Fatal("a chunk was kept in export mode")
 	}
 }

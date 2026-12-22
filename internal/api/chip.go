@@ -22,7 +22,8 @@ func (s *Server) chipRoutes(mux *http.ServeMux) {
 // Chip with its Saltbe token, which never reaches the page; the ticket works
 // once, for a minute. A refusal says why in state: off (Chip is off or not
 // offered), sign-in (sign in to Saltbe again), no-chip (the account has no
-// Chip), unreachable (Chip's server did not answer as it should).
+// Chip, and its time to export is over), unreachable (Chip's server did not
+// answer as it should).
 func (s *Server) chipEmbed(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	refuse := func(code int, state, msg string) {
@@ -41,10 +42,12 @@ func (s *Server) chipEmbed(w http.ResponseWriter, r *http.Request) {
 	case !st.SignedIn || !st.Scope:
 		refuse(http.StatusConflict, "sign-in", "sign in to Saltbe to use Chip")
 		return
-	case !st.HasChip:
+	case !st.HasChip && st.Export == nil:
 		refuse(http.StatusConflict, "no-chip", "this Saltbe account does not have Chip")
 		return
 	}
+	// An account that lost Chip gets the frame too, to export its notes:
+	// Chip shows them read only.
 	e, err := s.Chip.Embed(ctx)
 	w.Header().Set("Cache-Control", "no-store")
 	switch {

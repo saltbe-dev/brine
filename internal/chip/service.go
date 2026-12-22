@@ -73,9 +73,14 @@ type Service struct {
 	vrun    *chipvault.Runner
 	vcancel context.CancelFunc
 	vdone   chan struct{}
-	vstop   string // "replaced", "cloud" or "old-server": why the vault stopped
+	vstop   string // "replaced", "cloud", "old-server" or "ended": why the vault stopped
 	vstopAt time.Time
 	wake    chan struct{}
+
+	// What Chip said of the plan of an account that lost Chip (exportPlan).
+	xmu   sync.Mutex
+	xplan Plan
+	xat   time.Time
 }
 
 func (s *Service) clock() time.Time {
@@ -134,6 +139,66 @@ func (s *Service) Active(ctx context.Context) bool {
 	return ok && p.HasChip()
 }
 
+// exportPlan is the plan of an account that lost Chip while Chip was turned
+// on: "export" (with its last day and where the notes are) while Chip still
+// lets it export its notes, else the zero Plan. Chip is asked at most every
+// refreshEvery. An account that has Chip, or Chip turned off, has none.
+func (s *Service) exportPlan(ctx context.Context) Plan {
+	if !s.Available() || !s.Wanted(ctx) {
+		return Plan{}
+	}
+	p, ok := s.Account.Profile(ctx)
+	if !ok || !p.HasScope(saltbe.ScopeChip) || p.HasChip() {
+		return Plan{}
+	}
+	s.xmu.Lock()
+	if s.xat.IsZero() || s.clock().Sub(s.xat) >= refreshEvery {
+		s.xmu.Unlock()
+		cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		pl, err := s.Client().Plan(cctx)
+		cancel()
+		s.xmu.Lock()
+		switch {
+		case err == nil:
+			s.xplan = pl
+		case errors.Is(err, ErrNoChip):
+			s.xplan = Plan{}
+		default:
+			// Chip did not answer: what it said last still counts.
+			if s.Log != nil {
+				s.Log.Warn("chip: cannot read the account's plan", "err", err)
+			}
+		}
+		s.xat = s.clock()
+	}
+	pl := s.xplan
+	s.xmu.Unlock()
+	if pl.State != "export" || !s.clock().Before(pl.Until) {
+		return Plan{}
+	}
+	return pl
+}
+
+// forgetPlan makes the next exportPlan ask Chip again (or, with none, says
+// the time to export is over).
+func (s *Service) forgetPlan(over bool) {
+	s.xmu.Lock()
+	defer s.xmu.Unlock()
+	if over {
+		s.xplan, s.xat = Plan{}, s.clock()
+		return
+	}
+	s.xat = time.Time{}
+}
+
+// Exporting reports whether the account lost Chip and may still export its
+// notes: Brine keeps its vault connected (read only) and shows Chip's
+// screens to export them, and nothing else. Sessions never use Chip then
+// (Active is false).
+func (s *Service) Exporting(ctx context.Context) bool {
+	return s.exportPlan(ctx).State == "export"
+}
+
 // Client is the client of Chip's server.
 func (s *Service) Client() *Client {
 	s.once.Do(func() {
@@ -157,6 +222,17 @@ type Status struct {
 	Health      *Health `json:"health,omitempty"`
 	// Vault is set when Brine keeps the account's notes on this computer.
 	Vault *VaultStatus `json:"vault,omitempty"`
+	// Export is set while the account lost Chip and may still export its
+	// notes, until then.
+	Export *ExportStatus `json:"export,omitempty"`
+}
+
+// ExportStatus: the account lost Chip; until Until its notes can be
+// exported, in the Chip tab, and nothing else.
+type ExportStatus struct {
+	Until time.Time `json:"until"`
+	// Notes is where they are: "vault" (on this computer) or "cloud".
+	Notes string `json:"notes,omitempty"`
 }
 
 // OldServerRetry is how long a vault waits before trying a Chip server that
@@ -167,8 +243,10 @@ var OldServerRetry = time.Hour
 type VaultStatus struct {
 	// State is "connected", "connecting", "replaced" (another computer
 	// took the notes over), "cloud" (the account keeps them in Chip's
-	// cloud) or "old-server" (Chip's server is older than this Brine's
-	// vault: it tries again every OldServerRetry).
+	// cloud), "old-server" (Chip's server is older than this Brine's
+	// vault: it tries again every OldServerRetry) or "ended" (the account
+	// no longer has Chip and its time to export is over: the sealed notes
+	// stay here).
 	State    string    `json:"state"`
 	LastSync time.Time `json:"last_sync,omitzero"`
 	// Size is what the sealed notes take on disk, in bytes.
@@ -212,6 +290,9 @@ func (s *Service) Status(ctx context.Context) Status {
 		h := s.check(ctx)
 		st.Health = &h
 	}
+	if pl := s.exportPlan(ctx); pl.State == "export" {
+		st.Export = &ExportStatus{Until: pl.Until, Notes: pl.Notes}
+	}
 	st.Vault = s.vaultStatus(ctx)
 	return st
 }
@@ -247,7 +328,7 @@ func (s *Service) Note(err error) {
 		s.health, s.healthAt = Health{Reachable: true, Vault: "offline", Error: ErrVaultOffline.Error()}, s.clock()
 	case errors.Is(err, ErrUnreachable):
 		s.health, s.healthAt = Health{Vault: "unknown", Error: ErrUnreachable.Error()}, s.clock()
-	case errors.Is(err, ErrNoChip) && s.Account != nil:
+	case (errors.Is(err, ErrNoChip) || errors.Is(err, ErrExportOnly)) && s.Account != nil:
 		// The account lost Chip: read its products again now, so Brine
 		// stops using Chip (and says why) instead of failing on every call.
 		s.refreshedAt = s.clock()
@@ -280,13 +361,18 @@ func (s *Service) Ensure(ctx context.Context, p Project) error {
 
 // VaultWanted reports whether Brine keeps the account's notes: Chip is
 // active, and the account has Chip without Chip Cloud (whose notes are in
-// Chip's cloud).
+// Chip's cloud); or the account lost Chip and may still export them, and
+// they are here (Chip then only reads them).
 func (s *Service) VaultWanted(ctx context.Context) bool {
-	if s == nil || s.VaultDir == "" || !s.Active(ctx) {
+	if s == nil || s.VaultDir == "" {
 		return false
 	}
-	p, _ := s.Account.Profile(ctx)
-	return slices.Contains(p.Products, "chip") && !slices.Contains(p.Products, "chip_cloud")
+	if s.Active(ctx) {
+		p, _ := s.Account.Profile(ctx)
+		return slices.Contains(p.Products, "chip") && !slices.Contains(p.Products, "chip_cloud")
+	}
+	pl := s.exportPlan(ctx)
+	return pl.State == "export" && pl.Notes == "vault"
 }
 
 // Wake makes RunVault look again now (Chip turned on or off, a new sign-in).
@@ -335,6 +421,10 @@ func (s *Service) syncVault(ctx context.Context) {
 	if s.vstop == "old-server" && time.Since(s.vstopAt) > OldServerRetry {
 		s.vstop = ""
 	}
+	// The account has Chip again: its notes come back.
+	if s.vstop == "ended" && want && s.Active(ctx) {
+		s.vstop = ""
+	}
 	running, stopped := s.vrun != nil, s.vstop != ""
 	s.vmu.Unlock()
 	switch {
@@ -378,6 +468,9 @@ func (s *Service) startVault(ctx context.Context) error {
 				s.vstop = "cloud"
 			case errors.Is(err, chipvault.ErrOldServer):
 				s.vstop = "old-server"
+			case errors.Is(err, chipvault.ErrNoProduct):
+				s.vstop = "ended"
+				s.forgetPlan(true)
 			}
 			s.vstopAt = time.Now()
 		}
@@ -437,9 +530,9 @@ func dirSize(dir string) int64 {
 }
 
 // Embed asks Chip for a frame of its screens (Client.EmbedTicket), while
-// Chip is active.
+// Chip is active, or while the account may still export its notes.
 func (s *Service) Embed(ctx context.Context) (Embed, error) {
-	if !s.Active(ctx) {
+	if !s.Active(ctx) && !s.Exporting(ctx) {
 		return Embed{}, ErrOff
 	}
 	e, err := s.Client().EmbedTicket(ctx)

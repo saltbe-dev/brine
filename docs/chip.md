@@ -113,8 +113,27 @@ Chip's server. Brine keeps them, so nobody installs `chip-vault`:
 - Each poll says which protocol version the vault speaks (`proto`, 1 today; missing means
   1). A Chip server older than that answers 409 `proto`: the vault stops, the card says Chip
   will work after its update, and Brine tries again an hour later.
-- Turning Chip off, signing out, or losing the product stops the vault; the sealed files stay
-  on disk.
+- Turning Chip off or signing out stops the vault; the sealed files stay on disk.
+
+## When the account loses Chip
+
+An account that loses Chip (stops paying) may export its notes for 30 days, and nothing else.
+Chip's server counts the days and says so (`GET /api/me`: `plan_state` `export`,
+`export_until`); Brine asks it at most every 5 minutes while Chip is turned on and the account
+has no Chip product:
+
+- Sessions and the memory tools do not use Chip (Chip is not active): new sessions use Brine's
+  own memory if it is on.
+- The Chip tab still opens Chip's screens, read only, with the notes and the way to export
+  them. A line over them says until when, with a link to subscribe again. Chip's page asks for
+  the account page with `{type: "chip:open-account"}`; Brine opens Saltbe's account page in a
+  new tab (Chip's page never moves Brine's).
+- The Chip card in Settings says until when, and opens the tab.
+- With Chip (not Chip Cloud), Brine keeps the vault connected so the notes can be read. Chip's
+  answers then say `mode: "export"`: Chip only reads, and the vault refuses any write.
+- After the 30 days Chip answers 403 `no_product`: the vault stops for good (it is not
+  retried) and the tab shows the showcase. The sealed files stay on disk; if the account gets
+  Chip again, Brine connects them again by itself.
 
 | Variable         | Default                     |                                                                               |
 | ---------------- | --------------------------- | ----------------------------------------------------------------------------- |

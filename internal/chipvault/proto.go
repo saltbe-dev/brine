@@ -60,7 +60,15 @@ const Version = 1
 // the wait).
 type Batch struct {
 	Requests []Request `json:"requests"`
+	// Mode is ModeExport while the account may only export its notes (it
+	// lost Chip, and is in its 30 days): Chip only reads, and this vault
+	// refuses writes. ExportUntil is when that ends (unix seconds).
+	Mode        string `json:"mode,omitempty"`
+	ExportUntil int64  `json:"export_until,omitempty"`
 }
+
+// ModeExport is Batch.Mode while the account may only export its notes.
+const ModeExport = "export"
 
 // Ref names a chunk: its index and the generation that wrote it.
 type Ref struct {

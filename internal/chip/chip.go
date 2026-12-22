@@ -71,6 +71,9 @@ var (
 	ErrVaultOffline = errors.New("your chip-vault is offline: start it on the computer that keeps your notes (chip-vault run)")
 	// ErrNoChip: Chip says the account does not have it.
 	ErrNoChip = errors.New("this Saltbe account does not have Chip")
+	// ErrExportOnly: the account lost Chip and may only export its notes
+	// for now (Chip's 30 days): Chip refuses everything else.
+	ErrExportOnly = errors.New("the Chip subscription ended: its notes can only be exported now, in the Chip tab")
 	// ErrUnreachable: Chip's server cannot be reached.
 	ErrUnreachable = errors.New("Chip's server cannot be reached right now")
 )
@@ -211,6 +214,9 @@ func refusal(resp *http.Response, b []byte) error {
 	}
 	if resp.StatusCode == http.StatusForbidden && strings.Contains(string(b), "does not have Chip") {
 		return ErrNoChip
+	}
+	if resp.StatusCode == http.StatusForbidden && e.Error == "export_only" {
+		return ErrExportOnly
 	}
 	msg := e.Message
 	if msg == "" {
@@ -534,6 +540,36 @@ func (c *Client) EmbedTicket(ctx context.Context) (Embed, error) {
 		return Embed{}, errors.New("chip: the frame's address is not Chip's")
 	}
 	return Embed{URL: out.URL, Ticket: out.Ticket, Origin: origin, ExpiresIn: out.ExpiresIn}, nil
+}
+
+// Plan is the account's plan as Chip serves it (GET /api/me): "active", or
+// "export" once it lost Chip, until Until, while its notes can still be
+// exported. Notes is where they are: "vault" (Brine keeps them) or "cloud".
+type Plan struct {
+	State string
+	Until time.Time
+	Notes string
+}
+
+// Plan asks Chip for the account's plan. An account without Chip and past
+// its time to export is ErrNoChip.
+func (c *Client) Plan(ctx context.Context) (Plan, error) {
+	var out struct {
+		PlanState   string `json:"plan_state"`
+		ExportUntil int64  `json:"export_until"`
+		Notes       string `json:"notes"`
+	}
+	if err := c.api(ctx, http.MethodGet, "/api/me", nil, &out); err != nil {
+		return Plan{}, err
+	}
+	p := Plan{State: out.PlanState, Notes: out.Notes}
+	if p.State == "" {
+		p.State = "active" // a Chip without plans: it answered, so the account has it
+	}
+	if out.ExportUntil > 0 {
+		p.Until = time.Unix(out.ExportUntil, 0)
+	}
+	return p, nil
 }
 
 // IsSignIn reports whether err is Chip refusing Brine's Saltbe token

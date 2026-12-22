@@ -71,11 +71,19 @@ export function ChipHost({ route }: { route: Route }) {
   // The frame's messages: from its window and Chip's origin only. A new
   // ticket goes back to Chip's origin only.
   const asking = useRef(false);
+  const accountPage = useRef<string | undefined>(undefined);
+  accountPage.current = st && st !== "off" ? st.account_page : undefined;
   useEffect(() => {
     const on = (ev: MessageEvent) => {
       const win = frame.current?.contentWindow ?? null;
       const m = readChipMessage(ev, e.origin, win);
       if (m === "ready") chipFrame.loaded();
+      // Chip's page never moves Brine's: Brine opens Saltbe's account page,
+      // the address it knows, in a new tab.
+      if (m === "open-account") {
+        if (accountPage.current) window.open(accountPage.current, "_blank", "noopener,noreferrer");
+        return;
+      }
       if (m !== "need-ticket" || asking.current || !e.origin) return;
       asking.current = true;
       const origin = e.origin;
@@ -160,6 +168,7 @@ function Frame({ st }: { st: ChipStatus }) {
   const err: ChipEmbedError | null = readOnly ? { state: "view-only", message: "" } : e.error;
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
+      <ExportBar st={st} />
       <VaultBar st={st} />
       <div ref={ref} className="chip-slot min-h-0 flex-1 lg:rounded-[14px]" />
       {err ? <FrameError err={err} /> : !e.loaded ? <Opening /> : null}
@@ -224,10 +233,33 @@ function FrameError({ err }: { err: ChipEmbedError }) {
   );
 }
 
+/** Over the frame while the account may only export its notes: until when, and the way back. */
+function ExportBar({ st }: { st: ChipStatus }) {
+  if (!st.export) return null;
+  const day = new Date(st.export.until).toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+  return (
+    <p className="chip-vault-bar chip-export-bar" role="status">
+      <Icon name="warn" size={13} />
+      <span className="min-w-0 flex-1">
+        {`Your Chip subscription ended. Until ${day} you can export your notes here. Your agents use Brine's own memory.`}
+      </span>
+      {st.account_page ? (
+        <a className="link shrink-0" href={st.account_page} target="_blank" rel="noopener noreferrer">
+          Subscribe again
+        </a>
+      ) : null}
+    </p>
+  );
+}
+
 /** A thin line over the frame while Brine, which keeps the notes, is not connected to Chip. */
 function VaultBar({ st }: { st: ChipStatus }) {
   const v = st.vault;
-  if (!v || v.state === "connected" || v.state === "cloud") return null;
+  if (!v || v.state === "connected" || v.state === "cloud" || v.state === "ended") return null;
   const text: Record<string, string> = {
     connecting: "Brine keeps your notes on this computer and is connecting to Chip…",
     replaced:

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/LucasUltremare/brine/internal/chip"
 	"github.com/LucasUltremare/brine/internal/saltbe"
@@ -137,5 +138,46 @@ func TestChipEmbed(t *testing.T) {
 	viewer := e.pairAs("view", "TV")
 	if w := e.do("POST", "192.168.1.20:7433", "/api/v1/chip/embed", viewer, "{}"); w.Code != 403 {
 		t.Fatalf("viewer: %d", w.Code)
+	}
+}
+
+// An account that lost Chip gets the frame, to export its notes, while Chip
+// says it may.
+func TestChipEmbedInTheExportGrace(t *testing.T) {
+	e := newPairEnv(t)
+	plan := `{"ok":true,"notes":"cloud","plan_state":"export","export_until":1900000000}`
+	chipSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/me":
+			if plan == "" {
+				w.WriteHeader(403)
+				_, _ = w.Write([]byte(`{"error":"no_product","message":"this Saltbe account does not have Chip"}`))
+				return
+			}
+			_, _ = w.Write([]byte(plan))
+		case "/api/v1/embed/ticket":
+			_, _ = w.Write([]byte(`{"url":"http://` + r.Host + `/embed#ticket=T1","ticket":"T1","expires_in":60,"plan_state":"export"}`))
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	t.Cleanup(chipSrv.Close)
+	acc := &chipAccount{p: saltbe.Profile{Email: "a@example.test", Scopes: []string{"chip"}, Products: []string{}}}
+	e.srv.Chip = &chip.Service{Server: chipSrv.URL, Account: acc, Settings: e.auth.Store}
+	_ = e.srv.Chip.SetWanted(context.Background(), true)
+
+	w := e.do("GET", "127.0.0.1:7433", "/api/v1/chip", e.owner, "")
+	var st struct {
+		Active bool `json:"active"`
+		Export *struct {
+			Until time.Time `json:"until"`
+		} `json:"export"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &st)
+	if st.Active || st.Export == nil || st.Export.Until.Unix() != 1900000000 {
+		t.Fatalf("status: %s", w.Body)
+	}
+	if w := e.do("POST", "127.0.0.1:7433", "/api/v1/chip/embed", e.owner, "{}"); w.Code != 200 || !strings.Contains(w.Body.String(), `"ticket":"T1"`) {
+		t.Fatalf("frame in the grace: %d %s", w.Code, w.Body)
 	}
 }

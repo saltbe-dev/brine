@@ -1568,5 +1568,9 @@
   "Chip read the project's history": "Chip a lu l'historique du projet",
   "Chip forgot a note": "Chip a oublié une note",
   "Chip could not answer": "Chip n'a pas pu répondre",
-  "Chip answered": "Chip a répondu"
+  "Chip answered": "Chip a répondu",
+  "Your Chip subscription ended. Until {0} you can export your notes here. Your agents use Brine's own memory.": "Votre abonnement à Chip a pris fin. Jusqu'au {0}, vous pouvez exporter vos notes ici. Vos agents utilisent la mémoire de Brine.",
+  "Subscribe again": "Se réabonner",
+  "Chip ended for this account: the notes stay here, sealed, until it has Chip again.": "Chip a pris fin pour ce compte : les notes restent ici, scellées, jusqu'à ce qu'il ait de nouveau Chip.",
+  "Your Chip subscription ended. Until {0} you can export your notes, in the Chip tab. Sessions use Brine's own memory.": "Votre abonnement à Chip a pris fin. Jusqu'au {0}, vous pouvez exporter vos notes, dans l'onglet Chip. Les sessions utilisent la mémoire de Brine."
 }

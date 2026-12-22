@@ -3,6 +3,15 @@
 Brine's notable changes. Versions are tagged when a release is made; until then the next
 version is listed as unreleased.
 
+## Unreleased
+
+- **30 days to export after Chip ends.** When the Saltbe account loses Chip, Chip lets it
+  export its notes for 30 days, and Brine follows: sessions stop using Chip at once, the Chip
+  tab still shows Chip's screens, read only, with until when and a link to subscribe again,
+  and the Chip card says so too. With Chip (not Chip Cloud), Brine keeps the vault connected,
+  read only, so the notes can be exported; after the 30 days it stops for good, and the sealed
+  notes stay on this computer. See [docs/chip.md](docs/chip.md).
+
 ## 0.10.1 (2026-12-22)
 
 - **Calling Chip is seen.** Calls to Chip are often quicker than the chat can draw them, so

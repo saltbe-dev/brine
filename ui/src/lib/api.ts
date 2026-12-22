@@ -284,6 +284,11 @@ export interface ChipStatus {
   health?: { reachable: boolean; vault: "online" | "offline" | "unknown"; error?: string };
   /** Set when Brine keeps the account's notes on this computer, sealed. */
   vault?: ChipVault;
+  /**
+   * Set while the account lost Chip and may still export its notes, until
+   * then: Chip's tab shows them read only; sessions do not use Chip.
+   */
+  export?: { until: string; notes?: "vault" | "cloud" };
 }
 
 /** A frame of Chip's own screens (POST /api/v1/chip/embed): a ticket that works once, for a minute. */
@@ -298,7 +303,7 @@ export interface ChipEmbed {
 
 /** Brine as Chip's vault: its state, never what it keeps. */
 export interface ChipVault {
-  state: "connected" | "connecting" | "replaced" | "cloud" | "old-server";
+  state: "connected" | "connecting" | "replaced" | "cloud" | "old-server" | "ended";
   last_sync?: string;
   /** Bytes the sealed notes take on disk. */
   size: number;

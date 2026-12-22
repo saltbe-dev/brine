@@ -101,6 +101,16 @@ describe("ChipView", () => {
     expect(html).toContain('href="https://auth.example.test/account"');
     expect(html).not.toContain("Open Chip");
   });
+  it("says until when the notes can be exported once Chip ended, and opens the tab for it", () => {
+    const st = { ...base, has_chip: false, active: false, products: [], export: { until: "2027-01-21T12:00:00Z" } };
+    expect(chipState(st)).toBe("export");
+    const html = view(st);
+    expect(html).toContain("Your Chip subscription ended. Until");
+    expect(html).toContain("2027");
+    expect(html).toContain("Open Chip");
+    expect(html).toContain('href="https://auth.example.test/account"');
+    expect(html).not.toContain("On: sessions use Chip");
+  });
   it("asks for a new sign-in without the chip scope, and a viewer cannot change anything", () => {
     const html = view({ ...base, scope: false, has_chip: false, active: false }, true);
     expect(html).toContain("Sign in again");

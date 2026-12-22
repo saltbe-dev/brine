@@ -7,6 +7,8 @@
 //   frame → Brine  {type: "chip:ready"}          loaded
 //   frame → Brine  {type: "chip:need-ticket"}    no ticket yet, a 401, or its token ends soon
 //   Brine → frame  {type: "chip:ticket", ticket} posted to Chip's origin only
+//   frame → Brine  {type: "chip:open-account"}  the person asked to get Chip again
+//                                               (export mode): Brine opens Saltbe's account page
 import { useSyncExternalStore } from "react";
 import { api, ApiError, type ChipStatus } from "./api";
 import { feed } from "./feed";
@@ -82,7 +84,8 @@ export type ChipView =
 export function chipView(st: ChipValue): ChipView {
   if (st === null) return { kind: "loading" };
   if (st === "off") return { kind: "unavailable" };
-  if (st.active) return { kind: "frame" };
+  // Chip's screens also while the account may only export its notes.
+  if (st.active || st.export) return { kind: "frame" };
   if (!st.signed_in) return { kind: "showcase", action: "sign-in" };
   // Without the chip scope Saltbe does not say whether the account has Chip.
   if (!st.scope) return { kind: "showcase", action: st.enabled ? "grant" : "use" };
@@ -92,7 +95,7 @@ export function chipView(st: ChipValue): ChipView {
 
 // ---------- the frame's messages
 
-export type ChipMessage = "ready" | "need-ticket";
+export type ChipMessage = "ready" | "need-ticket" | "open-account";
 
 /** A message from Chip's frame: from its window and Chip's origin only. */
 export function readChipMessage(
@@ -105,6 +108,7 @@ export function readChipMessage(
   if (typeof d !== "object" || d === null) return null;
   if (d.type === "chip:ready") return "ready";
   if (d.type === "chip:need-ticket") return "need-ticket";
+  if (d.type === "chip:open-account") return "open-account";
   return null;
 }
 
