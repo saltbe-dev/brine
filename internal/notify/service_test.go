@@ -57,3 +57,22 @@ func TestFreshCoalesces(t *testing.T) {
 		t.Fatal("quiet period never ended")
 	}
 }
+
+func TestGunterMessages(t *testing.T) {
+	m, _, ok := MessageFor(events.Event{Type: "approval.requested", Data: map[string]any{"id": "a-9", "actor": "gunter",
+		"action": "gunter_call", "target": "github", "untrusted": "tool: delete_repo"}})
+	if !ok || !strings.Contains(m.Body, "github") || strings.Contains(m.Body, "delete_repo") || m.URL != "/gunter" {
+		t.Fatalf("approval %+v", m)
+	}
+	m, _, ok = MessageFor(events.Event{Type: "gunter.notice", Data: map[string]any{"kind": "ready", "job": "0123456789ab", "project": "app", "title": "<b>IDOR</b>"}})
+	if !ok || strings.Contains(m.Body+m.Title, "IDOR") || !strings.Contains(m.Body, "app") {
+		t.Fatalf("ready %+v", m)
+	}
+	if _, _, ok := MessageFor(events.Event{Type: "gunter.notice", Data: map[string]any{"kind": "help", "job": "0123456789ab", "project": "app"}}); !ok {
+		t.Fatal("help")
+	}
+	m, sid, ok := MessageFor(events.Event{Type: "gunter.denied", Data: map[string]string{"id": "s-1", "name": "app-1"}})
+	if !ok || sid != "s-1" || !strings.Contains(m.Title, "not reachable") {
+		t.Fatalf("denied %+v", m)
+	}
+}
