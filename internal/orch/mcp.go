@@ -92,6 +92,31 @@ func (t *Tokens) Memory(sessionID string) string {
 	return "brine_mem_" + sessionID + "_" + t.mac("mem:"+sessionID)
 }
 
+// Gunter returns a coding session's token for the MCP servers Gunter guards
+// (internal/gunter, under /gunter/mcp/). Its own label: it never works as an
+// MCP or proxy token, and theirs never work for Gunter's servers.
+func (t *Tokens) Gunter(sessionID string) string {
+	return "brine_gun_" + sessionID + "_" + t.mac("gun:"+sessionID)
+}
+
+// CheckGunter returns the session a Gunter token belongs to. Whether that
+// session may still use it is the caller's question.
+func (t *Tokens) CheckGunter(tok string) (string, bool) {
+	rest, ok := strings.CutPrefix(tok, "brine_gun_")
+	if !ok {
+		return "", false
+	}
+	i := strings.LastIndexByte(rest, '_')
+	if i <= 0 {
+		return "", false
+	}
+	id := rest[:i]
+	if !eq(tok, t.Gunter(id)) {
+		return "", false
+	}
+	return id, true
+}
+
 // LLM returns a session's token for Brine's /llm/ proxy (local AI, beta).
 // It is derived from the session id with its own label, so it never works
 // as an MCP token, and an MCP token never works for the proxy.

@@ -69,20 +69,53 @@ func TestAppEnv(t *testing.T) {
 }
 
 func TestAppSecretsAccepted(t *testing.T) {
-	if _, err := readAppSecrets(strings.NewReader("VICENT_EMBED_SECRET=x\nANTHROPIC_API_KEY=y\n")); err != nil {
+	if _, err := readAppSecrets(strings.NewReader("VICENT_EMBED_SECRET=x\nANTHROPIC_API_KEY=y\n"), apps["vicent"]); err != nil {
 		t.Fatal(err)
 	}
 	// Every CLI Vicent works with; nothing else.
-	if _, err := readAppSecrets(strings.NewReader("OPENAI_API_KEY=x\nGEMINI_API_KEY=y\nCLAUDE_CODE_OAUTH_TOKEN=z\n")); err != nil {
+	if _, err := readAppSecrets(strings.NewReader("OPENAI_API_KEY=x\nGEMINI_API_KEY=y\nCLAUDE_CODE_OAUTH_TOKEN=z\n"), apps["vicent"]); err != nil {
 		t.Fatal(err)
 	}
 	for _, l := range []string{"GH_TOKEN=x\n", "BRINE_MCP_TOKEN=x\n", "PATH=/tmp\n"} {
-		if _, err := readAppSecrets(strings.NewReader(l)); err == nil {
+		if _, err := readAppSecrets(strings.NewReader(l), apps["vicent"]); err == nil {
 			t.Fatalf("an app took %q", l)
 		}
 	}
 	// The sessions' list is untouched.
 	if _, err := readSecrets(strings.NewReader("VICENT_EMBED_SECRET=x\n")); err == nil {
 		t.Fatal("a session's CLI took the embed secret")
+	}
+}
+
+func TestGunterApp(t *testing.T) {
+	g := apps["gunter"]
+	in := "GUNTER_ADMIN_TOKEN=a\nGUNTER_HTTP_TOKEN=b\nGUNTER_UP_GITHUB=c\n"
+	secrets, err := readAppSecrets(strings.NewReader(in), g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Gunter never takes a CLI's account, the embed secret or Brine's tokens.
+	for _, l := range []string{"CLAUDE_CODE_OAUTH_TOKEN=x\n", "VICENT_EMBED_SECRET=x\n", "BRINE_MCP_TOKEN=x\n", "GUNTER_HOME=/x\n", "GH_TOKEN=x\n"} {
+		if _, err := readAppSecrets(strings.NewReader(l), g); err == nil {
+			t.Fatalf("Gunter took %q", l)
+		}
+	}
+	env, err := appEnv(g, []string{"PATH=/usr/bin", "GUNTER_HOME=/elsewhere", "HOME=/home/brine"}, secrets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string][]string{}
+	for _, kv := range env {
+		k, v, _ := strings.Cut(kv, "=")
+		got[k] = append(got[k], v)
+	}
+	if h := got["GUNTER_HOME"]; len(h) != 1 || h[0] != "/home/brine/.gunter" {
+		t.Fatalf("GUNTER_HOME %v", h)
+	}
+	if got["GUNTER_UP_GITHUB"][0] != "c" || got["GUNTER_ADMIN_TOKEN"][0] != "a" || !strings.HasPrefix(got["PATH"][0], gunterBinDir+":") {
+		t.Fatalf("env %v", env)
+	}
+	if _, ok := got["VICENT_EMBED_SECRET_FILE"]; ok {
+		t.Fatal("an embed file for Gunter")
 	}
 }

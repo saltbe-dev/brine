@@ -81,3 +81,22 @@ func TestAskOutsideExpires(t *testing.T) {
 		t.Fatal("an expired request was asked")
 	}
 }
+
+func TestGunterTokens(t *testing.T) {
+	tok, err := LoadTokens(filepath.Join(t.TempDir(), "key"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := tok.Gunter("s-abc")
+	if id, ok := tok.CheckGunter(g); !ok || id != "s-abc" {
+		t.Fatalf("check %q %v", id, ok)
+	}
+	for _, bad := range []string{tok.Memory("s-abc"), tok.LLM("s-abc"), g + "x", "brine_gun_s-abc_00", ""} {
+		if _, ok := tok.CheckGunter(bad); ok {
+			t.Fatalf("took %q", bad)
+		}
+	}
+	if _, ok := tok.Check(context.Background(), g); ok {
+		t.Fatal("a Gunter token opens Brine's MCP")
+	}
+}
