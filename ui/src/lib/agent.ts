@@ -114,6 +114,7 @@ export const ACTION_LABEL: Record<string, string> = {
   undo: "Undo answer",
   mcp_connect: "Computer asks to connect",
   mcp_disconnect: "Computer disconnected",
+  gunter_call: "Gunter holds a call",
 };
 
 export type RemoteCLI = "claude" | "codex" | "gemini";

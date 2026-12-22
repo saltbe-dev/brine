@@ -83,6 +83,7 @@ export type Route =
   | { name: "welcome" }
   | { name: "vicent" }
   | { name: "chip" }
+  | { name: "gunter" }
   | { name: "pair" }
   | { name: "auth" }
   | { name: "connect" };
@@ -107,6 +108,8 @@ export function match(path: string): Route {
     case "chip":
       // Chip's own screens move inside its frame, not in Brine's address.
       return { name: "chip" };
+    case "gunter":
+      return { name: "gunter" };
     case "trash":
       return { name: "trash" };
     case "tasks":
