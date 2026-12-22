@@ -3,6 +3,12 @@
 Brine's notable changes. Versions are tagged when a release is made; until then the next
 version is listed as unreleased.
 
+## 0.10.1 (2026-12-22)
+
+- **Calling Chip is seen.** Calls to Chip are often quicker than the chat can draw them, so
+  the mascot rarely showed. A call keeps Calling Chip on screen for a moment at least, then
+  Chip's mascot rests and says what Chip did ("Chip searched the notes", "Chip kept a note").
+
 ## 0.10.0 (2026-12-22)
 
 - **Sessions use Chip's memory.** Coding sessions never had the memory tools: only Brine's
