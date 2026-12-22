@@ -1,0 +1,24 @@
+package api
+
+import (
+	"net/http/httptest"
+	"testing"
+)
+
+func TestIsUpload(t *testing.T) {
+	for _, c := range []struct {
+		method, path string
+		want         bool
+	}{
+		{"POST", "/api/v1/sessions/s1/files", true},
+		{"POST", "/api/v1/chat/files", true},
+		{"PUT", "/api/v1/sessions/s1/work/file", true},
+		{"POST", "/api/v1/sessions/s1/work/file", false},
+		{"PUT", "/api/v1/settings", false},
+		{"POST", "/api/v1/sessions/s1/work/move", false},
+	} {
+		if got := isUpload(httptest.NewRequest(c.method, c.path, nil)); got != c.want {
+			t.Errorf("%s %s: %v", c.method, c.path, got)
+		}
+	}
+}

@@ -328,3 +328,23 @@ func TestViewOnlyBridge(t *testing.T) {
 		}
 	}
 }
+
+// The Files tab: a viewer may look at the tree and the code, change nothing,
+// and never open a .env.
+func TestViewOnlyFiles(t *testing.T) {
+	e := newPairEnv(t)
+	const lan = "192.168.1.20:7433"
+	dev := e.pairAs("view", "TV")
+	for _, c := range []struct{ method, path string }{
+		{"PUT", "/api/v1/sessions/s1/work/file?path=a.txt"},
+		{"DELETE", "/api/v1/sessions/s1/work/file?path=a.txt"},
+		{"POST", "/api/v1/sessions/s1/work/dir?path=d"},
+		{"POST", "/api/v1/sessions/s1/work/move?path=a.txt&to=b.txt"},
+		{"GET", "/api/v1/sessions/s1/work/file?path=.env"},
+		{"GET", "/api/v1/sessions/s1/work/file?path=app/.env.production"},
+	} {
+		if w := e.do(c.method, lan, c.path, dev, "x"); w.Code != 403 {
+			t.Errorf("viewer %s %s: %d %s", c.method, c.path, w.Code, w.Body)
+		}
+	}
+}

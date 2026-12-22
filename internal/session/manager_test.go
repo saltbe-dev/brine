@@ -31,6 +31,8 @@ type fakeBackend struct {
 	failStart bool
 	// run, when set, answers an exec instead (nil: the default answer).
 	run func(argv []string) *execx.Result
+	// runIn is run with the exec's stdin too.
+	runIn func(argv []string, stdin []byte) *execx.Result
 	// oldLauncher: the image's brine-launch predates `brine-launch protocol`;
 	// each container keeps the launcher of the image it was created from.
 	oldLauncher bool
@@ -88,6 +90,11 @@ func (f *fakeBackend) Exec(_ context.Context, name string, argv []string, o env.
 	}
 	if f.run != nil {
 		if r := f.run(argv); r != nil {
+			return *r, nil
+		}
+	}
+	if f.runIn != nil {
+		if r := f.runIn(argv, in); r != nil {
 			return *r, nil
 		}
 	}
