@@ -241,6 +241,8 @@ type claims struct {
 	Aud audience `json:"aud"`
 	Exp *float64 `json:"exp"`
 	Nbf *float64 `json:"nbf"`
+	// Scope is what the token was granted, space-separated.
+	Scope string `json:"scope"`
 }
 
 func (c claims) expiry() time.Time { return time.Unix(int64(*c.Exp), 0) }

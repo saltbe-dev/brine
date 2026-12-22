@@ -1500,5 +1500,20 @@
   "Until then, a session works on the folder's own code.": "Até lá, uma sessão trabalha com o código da própria pasta.",
   "Not copied": "Não copiado",
   "Could not copy. Select the text and copy it by hand.": "Não foi possível copiar. Selecione o texto e copie à mão.",
-  "Click to copy": "Clique para copiar"
+  "Click to copy": "Clique para copiar",
+  "Your agents' memory, kept by Chip instead of Brine. Needs Chip on your Saltbe account.": "A memória dos seus agentes, guardada pelo Chip em vez do Brine. Precisa do Chip na sua conta Saltbe.",
+  "Sign in with Saltbe above to use Chip.": "Entre com a Saltbe acima para usar o Chip.",
+  "Sign in to Saltbe again to let Brine use Chip.": "Entre na Saltbe de novo para deixar o Brine usar o Chip.",
+  "This Saltbe account has no Chip. Brine keeps its own memory.": "Esta conta Saltbe não tem o Chip. O Brine continua com a própria memória.",
+  "On: sessions use Chip's memory.": "Ligado: as sessões usam a memória do Chip.",
+  "Your chip-vault is offline: start it on the computer that keeps your notes. Until then sessions have no memory.": "Seu chip-vault está desligado: ligue-o no computador que guarda suas notas. Até lá, as sessões ficam sem memória.",
+  "Chip's server cannot be reached right now. Until then sessions have no memory.": "Não dá para falar com o servidor do Chip agora. Até lá, as sessões ficam sem memória.",
+  "On: checking Chip…": "Ligado: verificando o Chip…",
+  "Chip": "Chip",
+  "Stop using Chip": "Parar de usar o Chip",
+  "Use Chip": "Usar o Chip",
+  "Sign in again": "Entrar de novo",
+  "Your Saltbe account": "Sua conta Saltbe",
+  "Open Chip": "Abrir o Chip",
+  "While Chip is on, Brine's own notes stay on this computer, untouched, and new sessions do not use them.": "Enquanto o Chip estiver ligado, as notas do próprio Brine ficam neste computador, intactas, e as novas sessões não as usam."
 }

@@ -43,6 +43,7 @@ import { AgentPanel } from "../components/agent";
 import { ConfirmSheet } from "../components/dialogs";
 import { FORGET_ALL_NOTE, forgetProjectNote, MemorySettingsView } from "../components/memory-parts";
 import { MenuButton } from "../components/menu";
+import { ChipPanel } from "../components/chip";
 import { CopyButton } from "../components/copy";
 import { Icon, type IconName } from "../components/icons";
 import { LanguagePicker } from "../components/language";
@@ -1517,6 +1518,9 @@ function SaltbeTab({ onError }: { onError: (m: string) => void }) {
           </div>
         )}
       </section>
+      {st && (st.available || st.signed_in) ? (
+        <ChipPanel readOnly={!!me?.read_only} onSignIn={() => signIn(!me?.owner)} onError={onError} />
+      ) : null}
       {st && (st.available || st.signed_in) ? <SaltbeUnlocks signedIn={st.signed_in} /> : null}
     </>
   );

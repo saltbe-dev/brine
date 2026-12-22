@@ -34,6 +34,9 @@ type Orchestrator struct {
 	Tasks TaskQueue
 	// Memory is Brine's memory (internal/memory); nil or off hides its tools.
 	Memory *memory.Switch
+	// Chip, used instead of Memory while it is active (orch/chip.go); nil:
+	// never.
+	Chip ChipMemory
 	// Vicent carries a session's site to Vicent and back (internal/vicent);
 	// nil hides its tools.
 	Vicent *vicent.Bridge

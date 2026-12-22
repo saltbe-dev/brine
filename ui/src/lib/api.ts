@@ -267,6 +267,23 @@ export interface SaltbeStatus {
   device?: SaltbeDevice;
 }
 
+/** Chip, Saltbe's memory for agents (GET /api/v1/chip). */
+export interface ChipStatus {
+  available: boolean;
+  /** The person turned it on. */
+  enabled: boolean;
+  signed_in: boolean;
+  /** The Saltbe sign-in was granted the chip scope. */
+  scope: boolean;
+  products: string[];
+  has_chip: boolean;
+  /** Brine uses Chip now (turned on, and the account has it). */
+  active: boolean;
+  url?: string;
+  account_page?: string;
+  health?: { reachable: boolean; vault: "online" | "offline" | "unknown"; error?: string };
+}
+
 export interface SaltbeDevice {
   user_code: string;
   url: string;
@@ -687,6 +704,9 @@ export const api = {
     call<{ url?: string; device?: SaltbeDevice }>("POST", "/api/v1/saltbe/sign-in", { device }),
   saltbeCancel: () => call<void>("DELETE", "/api/v1/saltbe/sign-in"),
   saltbeSignOut: () => call<void>("POST", "/api/v1/saltbe/sign-out"),
+  chip: () => call<ChipStatus>("GET", "/api/v1/chip"),
+  /** sign_in: the Saltbe sign-in must be done again to grant Chip. */
+  setChip: (on: boolean) => call<{ status: ChipStatus; sign_in: boolean }>("PUT", "/api/v1/chip", { on }),
   cloudflareTest: () =>
     call<{ ok: boolean; protected: boolean; detail: string }>("POST", "/api/v1/network/cloudflare/test"),
 };

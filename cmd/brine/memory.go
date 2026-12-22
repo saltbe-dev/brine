@@ -6,17 +6,40 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/LucasUltremare/brine/internal/chip"
 	"github.com/LucasUltremare/brine/internal/memory"
 	"github.com/LucasUltremare/brine/internal/session"
 	"github.com/LucasUltremare/brine/internal/store"
 )
 
 // taskMemory connects finished tasks to memory (tasks.Memory). With memory
-// off every method does nothing.
+// off every method does nothing. While Chip is active the notes and the
+// brief come from Chip instead, and Brine's memory is left as it is.
 type taskMemory struct {
-	sw  *memory.Switch
-	m   *session.Manager
-	log *slog.Logger
+	sw   *memory.Switch
+	chip *chip.Service
+	m    *session.Manager
+	log  *slog.Logger
+}
+
+// project is a task's project as Chip knows it.
+func (tm taskMemory) project(ctx context.Context, id string) chip.Project {
+	p := chip.Project{ID: id, Name: id}
+	if sp, err := tm.m.Store().Project(ctx, id); err == nil {
+		p.Name = sp.Name
+	}
+	return p
+}
+
+// files are the paths a task's session changed.
+func (tm taskMemory) files(ctx context.Context, t store.Task) []string {
+	var out []string
+	if d, err := tm.m.Diff(ctx, t.SessionID); err == nil {
+		for _, f := range d.Files {
+			out = append(out, f.Path)
+		}
+	}
+	return out
 }
 
 func (tm taskMemory) warn(msg string, err error, t store.Task) {
@@ -29,6 +52,17 @@ func (tm taskMemory) warn(msg string, err error, t store.Task) {
 // task memory from what exists: the title, the CLI's own summary and the
 // files it changed. Brine summarizes nothing itself.
 func (tm taskMemory) TaskReviewed(ctx context.Context, t store.Task, summary string) {
+	if tm.chip.Active(ctx) {
+		title := strings.TrimSpace(t.Title)
+		err := tm.chip.Client().WriteTaskNote(ctx, chip.Note{Project: tm.project(ctx, t.ProjectID), Title: title,
+			Body: strings.TrimSpace(title + "\n\n" + strings.TrimSpace(summary)), Files: tm.files(ctx, t)})
+		tm.chip.Note(err)
+		if err != nil {
+			// Not written to Brine's memory instead: Chip is the memory now.
+			tm.warn("chip: remembering a task", err, t)
+		}
+		return
+	}
 	st, err := tm.sw.Store(ctx)
 	if err != nil || st == nil {
 		if err != nil {
@@ -44,11 +78,7 @@ func (tm taskMemory) TaskReviewed(ctx context.Context, t store.Task, summary str
 	if x, err := tm.m.Get(ctx, t.SessionID); err == nil {
 		req.SessionName = x.Name
 	}
-	if d, err := tm.m.Diff(ctx, t.SessionID); err == nil {
-		for _, f := range d.Files {
-			req.Files = append(req.Files, f.Path)
-		}
-	}
+	req.Files = tm.files(ctx, t)
 	title := strings.TrimSpace(t.Title)
 	req.Body = title
 	if s := strings.TrimSpace(summary); s != "" {
@@ -67,6 +97,9 @@ func (tm taskMemory) TaskReviewed(ctx context.Context, t store.Task, summary str
 
 // TaskDiscarded forgets the task's memory: the work is not kept.
 func (tm taskMemory) TaskDiscarded(ctx context.Context, t store.Task) {
+	if tm.chip.Active(ctx) {
+		return // Chip keeps a discarded task's note; the person can forget it there
+	}
 	st, err := tm.sw.Store(ctx)
 	if err != nil || st == nil {
 		return
@@ -78,6 +111,15 @@ func (tm taskMemory) TaskDiscarded(ctx context.Context, t store.Task) {
 
 // TaskBrief is the project's brief when the brief is on for it.
 func (tm taskMemory) TaskBrief(ctx context.Context, t store.Task, sessionID string) string {
+	if tm.chip.Active(ctx) {
+		b, err := tm.chip.Client().Brief(ctx, tm.project(ctx, t.ProjectID))
+		tm.chip.Note(err)
+		if err != nil {
+			tm.warn("chip: the brief", err, t)
+			return "" // no memory for this session, rather than Brine's
+		}
+		return b
+	}
 	if !tm.sw.BriefOn(ctx, t.ProjectID) {
 		return ""
 	}

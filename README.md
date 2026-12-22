@@ -231,6 +231,17 @@ or out. Connections use TLS 1.2 or later with the normal certificate
 checks (there is no setting to turn them off), follow no redirects, time out after 20
 seconds and refuse answers over 64 KiB. Tokens stay in the vault; signing out revokes them.
 
+**Chip** (optional, needs Chip on the Saltbe account): Settings → Saltbe account → **Use
+Chip** makes Chip, Saltbe's memory for agents, the memory of new sessions instead of Brine's
+own. Turning it on signs in to Saltbe again asking for the `chip` scope, which Brine never
+asks for otherwise. Brine is only a client of Chip's server (`https://chip.saltbe.cloud`;
+`BRINE_CHIP_URL` points at another one, https or a loopback http address, and `off` removes
+the option): the memory tools keep their names, and Brine calls Chip with a key per project
+that it makes once and keeps in the vault, never in a session. Task notes and the brief come
+from Chip too. Brine's own notes stay on disk, untouched, and are not used while Chip is on;
+when Chip cannot reach the notes (the person's `chip-vault` is offline) the tools say so and
+nothing is written to Brine's memory instead. See [docs/chip.md](docs/chip.md).
+
 ## Layout
 
 ```
@@ -243,6 +254,7 @@ internal/orch      MCP server, autonomy modes and approvals, audit log, publish 
 internal/chat      Brine's chat: one headless run of the official CLI per turn, its stream turned into messages
 internal/accounts  CLI and GitHub sign-ins (vault, mounted sign-in folders)
 internal/saltbe    the optional Saltbe account (OpenID Connect client)
+internal/chip      the optional Chip client (Saltbe's memory for agents), used instead of internal/memory when on
 internal/hwinfo    this computer's CPU, memory and GPUs, for local AI (beta)
 internal/localai   local AI (beta): Ollama models, downloads, recommendations and fit estimates
 internal/llmproxy  the /llm/ proxy between local sessions and the model server

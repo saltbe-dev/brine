@@ -205,6 +205,10 @@ body {
   .c-red {
     color: var(--danger);
   }
+  /* Chip's own color, for its mark. */
+  .c-chip {
+    color: #8b7cf6;
+  }
   .trunc {
     overflow: hidden;
     text-overflow: ellipsis;

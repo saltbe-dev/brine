@@ -114,6 +114,11 @@ type fakeAuth struct {
 	urls     []string
 	stop     chan struct{}
 
+	// lastScope is the scope of the last sign-in (put in its tokens);
+	// products is what userinfo lists with the chip scope.
+	lastScope string
+	products  []string
+
 	// Sign-in by code: the answers to the next polls ("ok" gives tokens).
 	device []string
 	polls  int
@@ -144,10 +149,11 @@ func startFakeAuth(t *testing.T, useTLS bool) *fakeAuth {
 	mux.HandleFunc("POST /token", f.token)
 	mux.HandleFunc("POST /device", func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
-		if r.Form.Get("client_id") != testClient || r.Form.Get("scope") != scope {
+		if r.Form.Get("client_id") != testClient || (r.Form.Get("scope") != scope && r.Form.Get("scope") != scope+" chip") {
 			oauthErr(w, "invalid_request")
 			return
 		}
+		f.set(func(f *fakeAuth) { f.lastScope = r.Form.Get("scope") })
 		_, _ = fmt.Fprintf(w, `{"device_code":"dc-secret","user_code":"BCDF-GHJK","verification_uri":"%[1]s/go",
 			"verification_uri_complete":"%[1]s/go?code=BCDF-GHJK","expires_in":600,"interval":5}`, f.srv.URL)
 	})
@@ -280,7 +286,8 @@ func (f *fakeAuth) mint(header, claims map[string]any) string {
 func (f *fakeAuth) issue() map[string]any {
 	f.n++
 	h := map[string]any{"alg": "ES256", "kid": f.signKid, "typ": "at+jwt"}
-	c := map[string]any{"iss": f.srv.URL, "aud": testClient, "sub": "user-1", "exp": time.Now().Add(f.ttl).Unix(), "jti": fmt.Sprint(f.n)}
+	c := map[string]any{"iss": f.srv.URL, "aud": testClient, "sub": "user-1", "exp": time.Now().Add(f.ttl).Unix(), "jti": fmt.Sprint(f.n),
+		"scope": f.lastScope}
 	if f.tamper != nil {
 		f.tamper(h, c)
 	}
@@ -300,6 +307,7 @@ func (f *fakeAuth) authorize(w http.ResponseWriter, r *http.Request) {
 	f.n++
 	code := fmt.Sprintf("code-%d", f.n)
 	f.challenge = q.Get("code_challenge")
+	f.lastScope = q.Get("scope")
 	f.codes[code] = authCode{redirect: q.Get("redirect_uri"), challenge: f.challenge}
 	f.mu.Unlock()
 	http.Redirect(w, r, q.Get("redirect_uri")+"?code="+code+"&state="+url.QueryEscape(q.Get("state")), http.StatusFound)
@@ -382,12 +390,18 @@ func (f *fakeAuth) token(w http.ResponseWriter, r *http.Request) {
 func (f *fakeAuth) userinfo(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	ok := f.access[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")]
+	chip := strings.Contains(" "+f.lastScope+" ", " chip ")
+	products := f.products
 	f.mu.Unlock()
 	if !ok {
 		w.WriteHeader(401)
 		return
 	}
-	_, _ = w.Write([]byte(`{"sub":"user-1","email":"dev@example.test","name":"Dev","saltbe_plan":"cloud"}`))
+	u := map[string]any{"sub": "user-1", "email": "dev@example.test", "name": "Dev", "saltbe_plan": "cloud"}
+	if chip && products != nil {
+		u["saltbe_products"] = products
+	}
+	_ = json.NewEncoder(w).Encode(u)
 }
 
 func (f *fakeAuth) revoke(w http.ResponseWriter, r *http.Request) {

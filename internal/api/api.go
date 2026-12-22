@@ -19,6 +19,7 @@ import (
 
 	"github.com/LucasUltremare/brine/internal/accounts"
 	"github.com/LucasUltremare/brine/internal/chat"
+	"github.com/LucasUltremare/brine/internal/chip"
 	"github.com/LucasUltremare/brine/internal/env"
 	"github.com/LucasUltremare/brine/internal/events"
 	"github.com/LucasUltremare/brine/internal/hwinfo"
@@ -78,6 +79,8 @@ type Server struct {
 	Memory *memory.Switch
 	// Files is the project's Files screen (nil: not available).
 	Files *projfiles.Service
+	// Chip is used instead of Memory when turned on (nil: never offered).
+	Chip *chip.Service
 	// Watch follows each project's remote (nil: not available).
 	Watch *watch.Watcher
 	// Hardware describes this computer for local AI (nil: not available).
@@ -198,6 +201,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/mcp/token", s.mcpToken)
 	s.memoryRoutes(mux)
 	s.filesRoutes(mux)
+	s.chipRoutes(mux)
 	s.watchRoutes(mux)
 	s.hardwareRoutes(mux)
 	s.localAIRoutes(mux)

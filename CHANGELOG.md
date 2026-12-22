@@ -3,6 +3,17 @@
 Brine's notable changes. Versions are tagged when a release is made; until then the next
 version is listed as unreleased.
 
+## Unreleased
+
+- **Chip** (optional). With Chip on the Saltbe account, Settings → Saltbe account → **Use
+  Chip** makes Chip, Saltbe's memory for agents, the memory of new sessions instead of
+  Brine's own: the memory tools keep their names, task notes and the brief come from Chip, and
+  Brine's own notes stay on this computer, untouched. Turning it on signs in to Saltbe again
+  for the `chip` scope, asked for only then. A card shows whether Chip answers and whether
+  the person's `chip-vault` is online; when it is not, sessions go without memory rather than
+  writing to Brine's. `BRINE_CHIP_URL` points at another Chip server, or `off`. See
+  [docs/chip.md](docs/chip.md).
+
 ## 0.8.2 (2026-12-22)
 
 - **Project files.** Each project has a **Files** screen (`/p/<project>/files`, in the

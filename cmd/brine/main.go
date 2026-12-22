@@ -33,6 +33,7 @@ import (
 	"github.com/LucasUltremare/brine/internal/accounts"
 	"github.com/LucasUltremare/brine/internal/api"
 	"github.com/LucasUltremare/brine/internal/chat"
+	"github.com/LucasUltremare/brine/internal/chip"
 	"github.com/LucasUltremare/brine/internal/env"
 	"github.com/LucasUltremare/brine/internal/events"
 	"github.com/LucasUltremare/brine/internal/gitx"
@@ -357,6 +358,28 @@ func up(args []string) error {
 		return x.Name, true
 	}
 	gate := &orch.Gate{St: st, Pub: hub}
+	// The optional Saltbe account. BRINE_SALTBE_URL names another auth
+	// service (the OpenID Connect issuer), or "off" for no account at all.
+	// BRINE_SALTBE_CLIENT_ID overrides Brine's public client id.
+	saltbeIssuer := saltbe.IssuerOr(os.Getenv("BRINE_SALTBE_URL"))
+	if saltbeIssuer != "off" {
+		if err := saltbe.ValidIssuer(saltbeIssuer); err != nil {
+			log.Warn("the Saltbe account stays off", "err", err)
+		}
+	}
+	saltbeAccount := &saltbe.Account{Issuer: saltbeIssuer, ClientID: os.Getenv("BRINE_SALTBE_CLIENT_ID"),
+		Secrets: vlt, Settings: st, Log: log}
+	// Chip (internal/chip): Saltbe's memory for agents, used instead of
+	// Brine's memory only when the person turns it on and the account has
+	// it. BRINE_CHIP_URL names another Chip server, or "off".
+	chipSvc := &chip.Service{Server: chip.ServerOr(os.Getenv("BRINE_CHIP_URL")), AccountPage: strings.TrimRight(saltbeIssuer, "/") + "/account",
+		Account: saltbeAccount, Settings: st, Secrets: vlt, Log: log}
+	if chipSvc.Server != "off" {
+		if err := chip.ValidServer(chipSvc.Server); err != nil {
+			log.Warn("Chip stays off", "err", err)
+		}
+	}
+	saltbeAccount.WantChip = chipSvc.Wanted
 	// Memory (docs/memory-design.md): opened only while memory.enabled is
 	// on; off, nothing is opened or created.
 	mem := &memory.Switch{Settings: st, Path: paths.Memory(data),
@@ -397,9 +420,10 @@ func up(args []string) error {
 	scheduler := &tasks.Scheduler{St: st, S: tasks.ManagerSessions{M: m}, Events: hub, Log: log, Audit: gate.Audit,
 		Importer:  tasks.OrchImporter{P: publisher, M: m},
 		Publisher: tasks.OrchPublisher{P: publisher, Remember: func(ctx context.Context, id, url string) { _ = m.SetPRURL(ctx, id, url) }},
-		Memory:    taskMemory{sw: mem, m: m, log: log}}
+		Memory:    taskMemory{sw: mem, chip: chipSvc, m: m, log: log}}
 	go scheduler.Run(ctx, 2*time.Second)
-	orchestrator := &orch.Orchestrator{M: m, Gate: gate, Version: version, DataDir: data, Publisher: publisher, Log: log, Tasks: scheduler, Memory: mem}
+	orchestrator := &orch.Orchestrator{M: m, Gate: gate, Version: version, DataDir: data, Publisher: publisher, Log: log, Tasks: scheduler, Memory: mem,
+		Chip: chipSvc}
 	// Local AI (beta): Ollama on this computer, called only when asked.
 	hw := hwinfo.New()
 	localAI := &localai.Service{St: st, Log: log, Publish: func(typ string, d any) { hub.Publish(typ, d) },
@@ -522,20 +546,11 @@ func up(args []string) error {
 		Publish: func(typ string, d any) { hub.Publish(typ, d) }}
 	go repoWatch.Run(ctx, 30*time.Second)
 
-	saltbeIssuer := saltbe.IssuerOr(os.Getenv("BRINE_SALTBE_URL"))
-	if saltbeIssuer != "off" {
-		if err := saltbe.ValidIssuer(saltbeIssuer); err != nil {
-			log.Warn("the Saltbe account stays off", "err", err)
-		}
-	}
 	apiSrv := &api.Server{M: m, Hub: hub, Info: info, Version: version, Image: *image, Listen: *listen, Log: log,
 		Auth: auth, VaultWhere: vlt.Where, DataDir: data, Accounts: accts,
 		Orch: orchestrator, Tokens: tokens, MCPURL: mcpURL, Push: push,
-		// The optional Saltbe account. BRINE_SALTBE_URL names another auth
-		// service (the OpenID Connect issuer), or "off" for no account at all.
-		// BRINE_SALTBE_CLIENT_ID overrides Brine's public client id.
-		Saltbe: &saltbe.Account{Issuer: saltbeIssuer, ClientID: os.Getenv("BRINE_SALTBE_CLIENT_ID"),
-			Secrets: vlt, Settings: st, Log: log},
+		Saltbe: saltbeAccount,
+		Chip:   chipSvc,
 		Chat:   &chat.Service{St: st, M: m, Hub: hub, Log: log},
 		GitHub: githubRepos,
 		Tasks:  scheduler,

@@ -61,6 +61,7 @@ const PATHS = {
   // others' size and stroke.
   vicent: `<polygon points="12,3.17 19.65,7.58 19.65,16.42 12,20.83 4.35,16.42 4.35,7.58"/><path d="M4.35 7.58 8.48 9.97M19.65 7.58 15.52 9.97M12 20.83V16.06"/><polygon points="8.48,9.97 15.52,9.97 12,16.06" fill="currentColor"/>`,
   pin: `<path d="M9 3.5h6l-1 5.5 3 3v1.5H7V12l3-3zM12 13.5v7"/>`,
+  chip: `<rect x="6.5" y="6.5" width="11" height="11" rx="2"/><path d="M9.5 3.5v3M14.5 3.5v3M9.5 17.5v3M14.5 17.5v3M3.5 9.5h3M3.5 14.5h3M17.5 9.5h3M17.5 14.5h3M10 10h4v4h-4z"/>`,
 } as const;
 
 export type IconName = keyof typeof PATHS;

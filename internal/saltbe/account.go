@@ -32,6 +32,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -63,8 +64,24 @@ type Profile struct {
 	Email string `json:"email"`
 	Name  string `json:"name"`
 	// Plan is what Saltbe reports ("free" when it says nothing).
-	Plan     string    `json:"plan"`
+	Plan string `json:"plan"`
+	// Scopes are what the sign-in was granted beyond the usual ones (from the
+	// access token): "chip" or nothing.
+	Scopes []string `json:"scopes,omitempty"`
+	// Products are what the account may use beyond the plan, such as
+	// "chip" (saltbe_products; only given with the chip scope).
+	Products []string  `json:"products,omitempty"`
 	SignedIn time.Time `json:"signed_in"`
+}
+
+// HasScope reports whether the sign-in was granted scope s.
+func (p Profile) HasScope(s string) bool { return slices.Contains(p.Scopes, s) }
+
+// HasChip reports whether the account may use Chip: the chip scope was
+// granted and Saltbe lists Chip among its products. Chip's own server checks
+// this again on every call; Brine only uses it to decide what to show.
+func (p Profile) HasChip() bool {
+	return p.HasScope(ScopeChip) && (slices.Contains(p.Products, "chip") || slices.Contains(p.Products, "chip_cloud"))
 }
 
 // Secrets stores the tokens (the vault). Get fails when there is no value.
@@ -83,6 +100,10 @@ type Settings interface {
 // scope is what Brine asks for. offline_access: the service gives a refresh
 // token only when asked, and its access tokens last minutes.
 const scope = "openid email profile offline_access"
+
+// ScopeChip lets Brine use Chip with the account. It is asked for only when
+// the person turned Chip on (WantChip).
+const ScopeChip = "chip"
 
 const (
 	secretTokens = "saltbe.tokens"
@@ -114,6 +135,9 @@ type Account struct {
 	Settings Settings
 	// Log gets warnings (nil: none). Tokens and codes are never logged.
 	Log *slog.Logger
+	// WantChip (nil: never) says whether a sign-in also asks for the chip
+	// scope: only when the person turned Chip on.
+	WantChip func(ctx context.Context) bool
 
 	// The HTTP client is built here and cannot be swapped: certificate and
 	// hostname checks are always on (see transport.go).
@@ -179,6 +203,14 @@ func (a *Account) clientID() string {
 		return a.ClientID
 	}
 	return DefaultClientID
+}
+
+// scope is what a sign-in asks for now.
+func (a *Account) scope(ctx context.Context) string {
+	if a.WantChip != nil && a.WantChip(ctx) {
+		return scope + " " + ScopeChip
+	}
+	return scope
 }
 
 func (a *Account) clock() time.Time {
@@ -283,7 +315,7 @@ func (a *Account) Begin(ctx context.Context, back string, done func(Profile, err
 	q.Set("response_type", "code")
 	q.Set("client_id", a.clientID())
 	q.Set("redirect_uri", redirect)
-	q.Set("scope", scope)
+	q.Set("scope", a.scope(ctx))
 	q.Set("state", state)
 	q.Set("code_challenge", base64.RawURLEncoding.EncodeToString(sum[:]))
 	q.Set("code_challenge_method", "S256")
@@ -432,6 +464,7 @@ func (a *Account) signedIn(ctx context.Context, m *metadata, t tokenResponse) (P
 	if err != nil {
 		return Profile{}, err
 	}
+	prof.Scopes = extraScopes(c.Scope)
 	a.tokenMu.Lock()
 	defer a.tokenMu.Unlock()
 	if err := a.save(ctx, stored{Access: t.AccessToken, Refresh: t.RefreshToken, Expiry: c.expiry()}); err != nil {
@@ -460,9 +493,10 @@ func (a *Account) userinfo(ctx context.Context, m *metadata, access string) (Pro
 		return Profile{}, err
 	}
 	var u struct {
-		Email string `json:"email"`
-		Name  string `json:"name"`
-		Plan  string `json:"saltbe_plan"`
+		Email    string   `json:"email"`
+		Name     string   `json:"name"`
+		Plan     string   `json:"saltbe_plan"`
+		Products []string `json:"saltbe_products"`
 	}
 	if err := readJSON(resp, &u); err != nil {
 		return Profile{}, err
@@ -473,7 +507,57 @@ func (a *Account) userinfo(ctx context.Context, m *metadata, access string) (Pro
 	if u.Plan == "" {
 		u.Plan = "free"
 	}
-	return Profile{Email: u.Email, Name: u.Name, Plan: u.Plan}, nil
+	return Profile{Email: u.Email, Name: u.Name, Plan: u.Plan, Products: knownProducts(u.Products)}, nil
+}
+
+// extraScopes are the granted scopes beyond the ones every sign-in has.
+func extraScopes(granted string) []string {
+	var out []string
+	for _, s := range strings.Fields(granted) {
+		if !slices.Contains(strings.Fields(scope), s) && !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// knownProducts keeps the product names Brine knows (unknown ones are
+// ignored, as Saltbe asks).
+func knownProducts(in []string) []string {
+	var out []string
+	for _, p := range in {
+		if (p == "chip" || p == "chip_cloud") && !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// Refresh reads the account's plan and products again (they change when the
+// person pays or stops paying) and keeps them in the profile.
+func (a *Account) Refresh(ctx context.Context) (Profile, error) {
+	old, ok := a.Profile(ctx)
+	if !ok {
+		return Profile{}, ErrSignedOut
+	}
+	access, err := a.AccessToken(ctx)
+	if err != nil {
+		return Profile{}, err
+	}
+	m, err := a.discover(ctx)
+	if err != nil {
+		return Profile{}, err
+	}
+	p, err := a.userinfo(ctx, m, access)
+	if err != nil {
+		return Profile{}, err
+	}
+	p.Scopes, p.SignedIn = old.Scopes, old.SignedIn
+	pj, _ := json.Marshal(p)
+	if err := a.Settings.SetSetting(ctx, settingKey, string(pj)); err != nil {
+		return Profile{}, err
+	}
+	return p, nil
 }
 
 func (a *Account) save(ctx context.Context, t stored) error {

@@ -67,7 +67,7 @@ func (a *Account) BeginDevice(ctx context.Context, done func(Profile, error)) (D
 		ExpiresIn  int    `json:"expires_in"`
 		Interval   int    `json:"interval"`
 	}
-	if err := a.postForm(ctx, m.Device, url.Values{"client_id": {a.clientID()}, "scope": {scope}}, &r); err != nil {
+	if err := a.postForm(ctx, m.Device, url.Values{"client_id": {a.clientID()}, "scope": {a.scope(ctx)}}, &r); err != nil {
 		return DeviceCode{}, err
 	}
 	link := r.Complete

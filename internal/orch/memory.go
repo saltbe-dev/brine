@@ -18,8 +18,10 @@ const memoryInstructions = " Brine remembers what sessions did, decided and fixe
 	"that affects a whole project, call memory_search; when you learn something worth keeping, call memory_write."
 
 // memoryOn reports whether memory is on (docs/memory-design.md: off lists
-// no tool and changes nothing).
-func (o *Orchestrator) memoryOn(ctx context.Context) bool { return o.Memory.Enabled(ctx) }
+// no tool and changes nothing): Brine's own, or Chip while it is active.
+func (o *Orchestrator) memoryOn(ctx context.Context) bool {
+	return o.chipOn(ctx) || o.Memory.Enabled(ctx)
+}
 
 func (o *Orchestrator) instructions(ctx context.Context) string {
 	if o.memoryOn(ctx) {
@@ -43,9 +45,9 @@ func (o *Orchestrator) memoryTools() []Tool {
 				"project": str("Limit to one project (default: your session's project; for the orchestrator, all projects)"),
 				"kind":    kinds,
 				"limit":   num("How many results (default 8, max 20)"),
-			}, "query"), Annotations: readOnly, run: o.memorySearch},
+			}, "query"), Annotations: readOnly, run: o.viaChip("memory_search", o.memorySearch)},
 		{Name: "memory_related", Description: "One memory in full, with up to 10 connected ones (same error, same file, linked, written at the same time) and why each is connected. Use it to follow a search result.",
-			InputSchema: obj(map[string]any{"id": str("Memory id, from memory_search")}, "id"), Annotations: readOnly, run: o.memoryRelated},
+			InputSchema: obj(map[string]any{"id": str("Memory id, from memory_search")}, "id"), Annotations: readOnly, run: o.viaChip("memory_related", o.memoryRelated)},
 		{Name: "memory_write", Description: "Remember something worth keeping for later sessions, in a few sentences: a decision and its reason, a problem and what fixed it, " +
 			"a non-obvious fact about the project. Do not paste logs, diffs, passwords or keys (secrets are removed before storing). " +
 			"For a fix, pass the error text as error so the same error is found again from any project. At most 2000 characters.",
@@ -57,19 +59,19 @@ func (o *Orchestrator) memoryTools() []Tool {
 				"files":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Project-relative paths it concerns"},
 				"error":   str("The error text this fix is for, as printed"),
 				"pin":     map[string]any{"type": "boolean", "description": "Ignored: only the user pins memories"},
-			}, "note"), run: o.memoryWrite},
+			}, "note"), run: o.viaChip("memory_write", o.memoryWrite)},
 		{Name: "memory_timeline", Description: "What was remembered for a project, newest first, in a compact form: what happened there lately.",
 			InputSchema: obj(map[string]any{
 				"project": str("Project name"),
 				"limit":   num("How many (default and max 50)"),
 				"since":   str("Only since this date or time (2026-01-31 or RFC 3339)"),
-			}, "project"), Annotations: readOnly, run: o.memoryTimeline},
+			}, "project"), Annotations: readOnly, run: o.viaChip("memory_timeline", o.memoryTimeline)},
 		{Name: "memory_forget", Description: "Forget a memory by id (to remove your own wrong note). Forgetting a whole project's memories, or all, always needs the user's approval. Give exactly one of id, project, all.",
 			InputSchema: obj(map[string]any{
 				"id":      str("Memory id"),
 				"project": str("Project name: forget all its memories"),
 				"all":     map[string]any{"type": "boolean", "description": "Forget everything Brine remembers"},
-			}), run: o.memoryForget},
+			}), run: o.viaChip("memory_forget", o.memoryForget)},
 	}
 }
 
