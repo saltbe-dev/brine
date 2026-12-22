@@ -3,7 +3,7 @@
 Brine's notable changes. Versions are tagged when a release is made; until then the next
 version is listed as unreleased.
 
-## Unreleased
+## 0.8.2 (2026-12-22)
 
 - **Project files.** Each project has a **Files** screen (`/p/<project>/files`, in the
   sidebar and on the project's page) that edits the project's main by hand: a tree and an
