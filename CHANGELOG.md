@@ -14,6 +14,7 @@ version is listed as unreleased.
   Rootless Podman with slirp4netns: no memory in sessions. See [docs/chip.md](docs/chip.md).
 - **The Chip tab.** **Chip**, right under Vicent in the menu, shows Chip's own screens inside
   Brine, in a frame (nothing opens in another window), with its mascot idling in the menu.
+  While Chip is on, Brine's own Memory leaves the menu: Chip is the memory.
   While Chip is not used, the tab shows what it does and a button to use it. Settings' Open
   Chip goes there too.
 - **Brine's chat looks as it did in 0.8.2.** Brine's white cube is back, glowing while it

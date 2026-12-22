@@ -28,6 +28,7 @@ import { dock, useDock } from "../lib/brine-dock";
 import { useUpdate } from "../lib/update";
 import { VicentNav } from "./vicent";
 import { ChipNav } from "./chip-tab";
+import { useChipActive } from "./chip";
 
 // ---------- search (shared by the sidebar and the session list) ----------
 
@@ -158,6 +159,8 @@ export function Sidebar({
   const { tasks, unavailable: noTasks } = useTasks();
   const taskBadge = waitingOnYou(tasks);
   const memoryOn = useMemoryOn();
+  // While Chip is the memory, its tab is where memory is: Brine's own stays out of the menu.
+  const chipOn = useChipActive();
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const docked = useDock().open;
   const readOnly = useReadOnly();
@@ -275,7 +278,7 @@ export function Sidebar({
       <VicentNav current={route.name === "vicent"} go={go} />
       <ChipNav current={route.name === "chip"} go={go} />
       {/* No count: memory is not an inbox. Off: nothing about it shows. */}
-      {memoryOn ? (
+      {memoryOn && !chipOn ? (
         <Nav icon="memory" label="Memory" current={route.name === "memory"} onClick={() => go("/memory")} />
       ) : null}
       {readOnly ? null : (
