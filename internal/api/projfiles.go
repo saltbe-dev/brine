@@ -71,6 +71,8 @@ func (s *Server) files(w http.ResponseWriter, f func() (any, error)) {
 			code = "protected"
 		case errors.Is(err, projfiles.ErrBehind):
 			code = "behind"
+		case errors.Is(err, projfiles.ErrNoRemote):
+			code = "no_remote"
 		}
 		if code != "" {
 			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error(), "code": code})

@@ -103,7 +103,7 @@ export function ProjectFiles({ project, onError }: { project: Project; onError: 
   const api = useMemo(() => filesApi(project.id), [project.id]);
   const readOnly = useReadOnly();
   const [state, setState] = useState<FilesState | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
+  const [failed, setFailed] = useState<{ message: string; code?: string } | null>(null);
   const [envs, setEnvs] = useState<EnvFile[]>([]);
   const [dirs, setDirs] = useState<Record<string, Dir>>({});
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set([""]));
@@ -153,7 +153,7 @@ export function ProjectFiles({ project, onError }: { project: Project; onError: 
           return s;
         })
         .catch((e: Error) => {
-          setFailed(e.message);
+          setFailed({ message: e.message, code: errorCode(e) });
           return null;
         }),
     [api],
@@ -666,10 +666,28 @@ export function ProjectFiles({ project, onError }: { project: Project; onError: 
   );
 
   if (failed && !state)
-    return (
+    return failed.code === "no_remote" ? (
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
+        <Icon name="branch" size={24} className="text-[var(--t3)]" />
+        <h2 className="text-[15px] font-semibold">{project.name} has no remote yet</h2>
+        <p className="max-w-md text-[13px] text-[var(--t2)]">
+          This screen edits main on the project's remote and sends changes there, so it needs an origin, such as a
+          GitHub repository. In the project's folder, add one and push your branch, then check again:
+        </p>
+        <pre className="max-w-full overflow-x-auto rounded-md border border-[var(--line)] bg-[var(--bg)] px-3 py-2 text-left font-mono text-[12px] text-[var(--t2)]">
+          cd {project.host_path}
+          {"\n"}git remote add origin &lt;url&gt;
+          {"\n"}git push -u origin &lt;branch&gt;
+        </pre>
+        <p className="max-w-md text-[12px] text-[var(--t3)]">Until then, a session works on the folder's own code.</p>
+        <button type="button" className="btn" onClick={() => void status(true).then((s) => s && load(""))}>
+          Check again
+        </button>
+      </div>
+    ) : (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
         <Icon name="warn" size={24} className="text-[var(--wait)]" />
-        <p className="max-w-md text-[13px] text-[var(--t2)]">{failed}</p>
+        <p className="max-w-md text-[13px] text-[var(--t2)]">{failed.message}</p>
         <button type="button" className="btn" onClick={() => void status(true).then((s) => s && load(""))}>
           Try again
         </button>

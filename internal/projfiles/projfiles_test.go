@@ -432,3 +432,75 @@ func TestSessionsHearAboutMain(t *testing.T) {
 		t.Fatal("told twice")
 	}
 }
+
+// A git whose template has no info/ (init.templateDir, GIT_TEMPLATE_DIR), and
+// a working copy a failure left half made: Open makes or finishes it.
+func TestTemplateWithoutInfo(t *testing.T) {
+	ctx := context.Background()
+	e := setup(t)
+	empty := t.TempDir()
+	cfg := filepath.Join(t.TempDir(), "gitconfig")
+	write(t, cfg, "[init]\n\ttemplateDir = "+empty+"\n")
+	t.Setenv("GIT_CONFIG_GLOBAL", cfg)
+	t.Setenv("GIT_TEMPLATE_DIR", empty)
+
+	// Half made: a .git without info/ and no checkout.
+	dir := e.s.Dir(e.p.ID)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	git(t, dir, "init", "-q")
+	if _, err := os.Stat(filepath.Join(dir, ".git", "info")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the template made info/: %v", err)
+	}
+	write(t, filepath.Join(dir, "README.md"), "left over\n")
+	st, err := e.s.Open(ctx, e.p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Base == "" || st.Base != st.Main || len(st.Changes) != 0 {
+		t.Fatalf("state: %+v", st)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "README.md")); string(b) != "# App\nline two\n" {
+		t.Fatalf("checkout: %q", b)
+	}
+	ex, _ := os.ReadFile(filepath.Join(dir, ".git", "info", "exclude"))
+	if string(ex) != ".env\n.env.*\n" {
+		t.Fatalf("exclude: %q", ex)
+	}
+
+	// A fresh one, and the exclude file lost later: made again, once.
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.s.Open(ctx, e.p.ID); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.RemoveAll(filepath.Join(dir, ".git", "info"))
+	for range 2 {
+		if _, err := e.s.Open(ctx, e.p.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if ex, _ := os.ReadFile(filepath.Join(dir, ".git", "info", "exclude")); string(ex) != ".env\n.env.*\n" {
+		t.Fatalf("exclude again: %q", ex)
+	}
+	write(t, filepath.Join(dir, ".env"), "K=1\n")
+	if out := git(t, dir, "status", "--porcelain", "--untracked-files=all"); strings.Contains(out, ".env") {
+		t.Fatalf("git sees .env: %q", out)
+	}
+}
+
+func TestNoRemote(t *testing.T) {
+	ctx := context.Background()
+	e := setup(t)
+	git(t, e.p.HostPath, "remote", "remove", "origin")
+	git(t, e.p.HostPath, "update-ref", "-d", "refs/remotes/origin/main")
+	_, err := e.s.Open(ctx, e.p.ID)
+	if !errors.Is(err, ErrNoRemote) || !strings.Contains(err.Error(), "git remote add origin") {
+		t.Fatalf("%v", err)
+	}
+	if _, err := os.Stat(e.s.Dir(e.p.ID)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a working copy was made: %v", err)
+	}
+}

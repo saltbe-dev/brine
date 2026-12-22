@@ -64,6 +64,8 @@ var (
 	// ErrBehind: main has commits the draft is not on yet.
 	ErrBehind = errors.New("main has new commits: bring them into the draft first")
 	// ErrProtected: the remote refused a push to its default branch.
+	// ErrNoRemote: the project's folder has no origin to read main from.
+	ErrNoRemote  = errors.New("the project has no remote")
 	ErrProtected = errors.New("the default branch is protected: send the draft as a branch and open a pull request instead")
 )
 
@@ -225,33 +227,72 @@ func (s *Service) refresh(ctx context.Context, p store.Project) (repo, gitx.Upst
 	}
 	up, err := g.DefaultUpstream(ctx, p.HostPath)
 	if err != nil {
-		return repo{}, up, fetchErr, fmt.Errorf("%w: %s has no remote default branch to edit (it needs an origin, such as GitHub)", session.ErrConflict, p.Name)
+		return repo{}, up, fetchErr, fmt.Errorf("%w: %s has no origin with a default branch, so there is no main to edit. Add one in %s (git remote add origin <url>, then git push -u origin <branch>) and open Files again", ErrNoRemote, p.Name, p.HostPath)
 	}
 	r := repo{dir: s.Dir(p.ID)}
-	if _, err := os.Stat(filepath.Join(r.dir, ".git")); err != nil {
-		if err := os.MkdirAll(r.dir, 0o700); err != nil {
-			return r, up, fetchErr, err
-		}
-		if _, err := r.git(ctx, "init", "-q"); err != nil {
-			return r, up, fetchErr, err
-		}
-		if _, err := r.git(ctx, "symbolic-ref", "HEAD", "refs/heads/"+Branch); err != nil {
-			return r, up, fetchErr, err
-		}
-		// .env files never enter this clone's commits.
-		if err := os.WriteFile(filepath.Join(r.dir, ".git", "info", "exclude"), []byte(".env\n.env.*\n"), 0o600); err != nil {
-			return r, up, fetchErr, err
-		}
+	if err := s.setup(ctx, r); err != nil {
+		return r, up, fetchErr, fmt.Errorf("could not prepare the working copy: %w", err)
 	}
 	if _, err := r.git(ctx, "fetch", "-q", "--no-tags", "--no-write-fetch-head", p.HostPath, "+"+up.Ref+":"+mainRef); err != nil {
 		return r, up, fetchErr, err
 	}
 	if r.rev(ctx, "HEAD") == "" {
-		if _, err := r.git(ctx, "checkout", "-q", "-B", Branch, mainRef); err != nil {
+		if _, err := r.git(ctx, "checkout", "-q", "-f", "-B", Branch, mainRef); err != nil {
 			return r, up, fetchErr, err
 		}
 	}
 	return r, up, fetchErr, nil
+}
+
+// setup makes the working copy, or finishes one a failure left half made
+// (a .git without a first checkout). Each step may run again. git's own
+// template (init.templateDir) is not used, so a template without info/ or
+// with hooks changes nothing; the folders git needs are made here.
+func (s *Service) setup(ctx context.Context, r repo) error {
+	if r.rev(ctx, "HEAD") != "" {
+		return s.exclude(r)
+	}
+	if err := os.MkdirAll(r.dir, 0o700); err != nil {
+		return err
+	}
+	if _, err := r.run(ctx, []string{"GIT_TEMPLATE_DIR=" + os.DevNull}, nil, "init", "-q"); err != nil {
+		return err
+	}
+	if _, err := r.git(ctx, "symbolic-ref", "HEAD", "refs/heads/"+Branch); err != nil {
+		return err
+	}
+	return s.exclude(r)
+}
+
+// exclude keeps .env files out of the working copy's commits, through its
+// info/exclude, which it makes when git's template had none.
+func (s *Service) exclude(r repo) error {
+	dir := filepath.Join(r.dir, ".git", "info")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	f := filepath.Join(dir, "exclude")
+	b, err := os.ReadFile(f)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	have := map[string]bool{}
+	for _, l := range strings.Split(string(b), "\n") {
+		have[strings.TrimSpace(l)] = true
+	}
+	add := ""
+	for _, x := range []string{".env", ".env.*"} {
+		if !have[x] {
+			add += x + "\n"
+		}
+	}
+	if add == "" {
+		return nil
+	}
+	if len(b) > 0 && !strings.HasSuffix(string(b), "\n") {
+		add = "\n" + add
+	}
+	return os.WriteFile(f, append(b, add...), 0o600)
 }
 
 func (s *Service) state(ctx context.Context, p store.Project, r repo, up gitx.Upstream, fetchErr string) (State, error) {
@@ -532,10 +573,16 @@ func (s *Service) root(projectID string, f func(*os.Root) error) error {
 
 func (s *Service) intoGit(projectID, p string) bool {
 	dir := s.Dir(projectID)
-	real, err := filepath.EvalSymlinks(filepath.Join(dir, filepath.FromSlash(p)))
-	if err != nil {
-		real, err = filepath.EvalSymlinks(filepath.Join(dir, filepath.FromSlash(path.Dir(p))))
-		if err != nil {
+	// The deepest part of p that exists says where it leads: a link into
+	// .git counts even when the folders below it are not there yet.
+	var real string
+	for q := p; ; q = path.Dir(q) {
+		r, err := filepath.EvalSymlinks(filepath.Join(dir, filepath.FromSlash(q)))
+		if err == nil {
+			real = r
+			break
+		}
+		if q == "." || q == "/" || q == "" {
 			return false
 		}
 	}

@@ -1494,5 +1494,8 @@
   "In the session as {0}. Ask the agent to merge it when it suits the work.": "Dans la session comme {0}. Demandez à l'agent de le fusionner au bon moment.",
   "{0} has news from Files: {1}": "{0} a du nouveau depuis Fichiers : {1}",
   "Fetch it into the session; nothing of the session changes": "Le récupère dans la session ; rien de la session ne change",
-  "Bringing in…": "Intégration…"
+  "Bringing in…": "Intégration…",
+  "has no remote yet": "n’a pas encore de dépôt distant",
+  "This screen edits main on the project's remote and sends changes there, so it needs an origin, such as a GitHub repository. In the project's folder, add one and push your branch, then check again:": "Cet écran modifie main sur le dépôt distant du projet et y envoie les changements : il lui faut un origin, comme un dépôt GitHub. Dans le dossier du projet, ajoutez-en un et poussez votre branche, puis vérifiez à nouveau :",
+  "Until then, a session works on the folder's own code.": "D’ici là, une session travaille sur le code du dossier lui-même."
 }

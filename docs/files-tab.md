@@ -24,7 +24,13 @@ reviewed and sent to main as one commit in your name.
 from is only fetched, never changed) on a branch `brine-files`. Opening the screen fetches
 the remote and moves `refs/brine/main` to its default branch. Git hooks are off in it, and
 no container ever writes there; still, every path is opened through `os.Root` and a link
-into `.git` is refused.
+into `.git` is refused. git's own template (`init.templateDir`) is not used, and the
+folders git needs (`info/`) are made by Brine; a copy a failure left half made is finished
+the next time the screen opens.
+
+A project whose folder has no origin has no main to edit: the screen says so and shows the
+commands to add one. It does not commit into the folder itself, which is the person's own
+checkout.
 
 ## The draft
 
