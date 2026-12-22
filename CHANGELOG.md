@@ -3,7 +3,7 @@
 Brine's notable changes. Versions are tagged when a release is made; until then the next
 version is listed as unreleased.
 
-## Unreleased
+## 0.8.1 (2026-12-21)
 
 - **Open in Vicent** leaves dependencies and build output out both ways, whatever the
   project's `.gitignore` says: `node_modules/`, `.vite/`, `.next/`, `.nuxt/`, `.svelte-kit/`,
