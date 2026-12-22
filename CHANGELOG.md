@@ -5,6 +5,20 @@ version is listed as unreleased.
 
 ## Unreleased
 
+- **Sessions use Chip's memory.** Coding sessions never had the memory tools: only Brine's
+  agent reached Brine's MCP endpoint. Now every session's CLI (Claude Code, Codex, Gemini
+  CLI, Antigravity, local) reaches the memory tools, and only those, for its own project,
+  with a token of its own; while Chip is on they are Chip's. The project's brief goes in the
+  CLI's instructions as it starts, so agents search the notes instead of reading the code
+  again. Sessions created before this update get it once their container is made again.
+  Rootless Podman with slirp4netns: no memory in sessions. See [docs/chip.md](docs/chip.md).
+- **The Chip tab.** **Chip**, right under Vicent in the menu, shows Chip's own screens inside
+  Brine, in a frame (nothing opens in another window), with its mascot idling in the menu.
+  While Chip is not used, the tab shows what it does and a button to use it. Settings' Open
+  Chip goes there too.
+- **Brine's chat looks as it did in 0.8.2.** Brine's white cube is back, glowing while it
+  works, and Brine's own tool calls show the running card and the working dots again. Only
+  Chip's memory tools, while Chip is on, show **Calling Chip** with Chip's mascot.
 - **Chip: Brine's own agent could not write to a project's notes.** Chip answered "no project"
   for a project no session had used with Chip yet: Brine now registers the project with Chip
   first, as sessions do.

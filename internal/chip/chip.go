@@ -494,3 +494,51 @@ func (c *Client) Raw(ctx context.Context, method, path string, body any) (string
 	}
 	return string(out), nil
 }
+
+// Embed is a frame of Chip's own screens for Brine's page: Chip's /embed
+// page with a ticket that works once, for a minute (docs/chip.md). Brine's
+// page never sees the Saltbe token; the frame trades the ticket for a token
+// of its own, and asks the page for another ticket when it needs one.
+type Embed struct {
+	URL       string `json:"url"`
+	Ticket    string `json:"ticket"`
+	Origin    string `json:"origin"`
+	ExpiresIn int    `json:"expires_in"`
+}
+
+// Origin is the server's origin (scheme://host[:port]), "" when invalid.
+func Origin(server string) string {
+	if ValidServer(server) != nil {
+		return ""
+	}
+	u, _ := url.Parse(server)
+	return u.Scheme + "://" + u.Host
+}
+
+// EmbedTicket asks Chip for a frame of its screens. The answer must be
+// Chip's own /embed page with the ticket in the fragment: anything else is
+// refused, so the frame never shows another site.
+func (c *Client) EmbedTicket(ctx context.Context) (Embed, error) {
+	var out struct {
+		URL       string `json:"url"`
+		Ticket    string `json:"ticket"`
+		ExpiresIn int    `json:"expires_in"`
+	}
+	if err := c.api(ctx, http.MethodPost, "/api/v1/embed/ticket", map[string]any{}, &out); err != nil {
+		return Embed{}, err
+	}
+	origin := Origin(c.Server)
+	u, err := url.Parse(out.URL)
+	if err != nil || origin == "" || u.Scheme+"://"+u.Host != origin || u.Path != "/embed" || u.RawQuery != "" || u.User != nil ||
+		out.Ticket == "" || u.Fragment != "ticket="+out.Ticket {
+		return Embed{}, errors.New("chip: the frame's address is not Chip's")
+	}
+	return Embed{URL: out.URL, Ticket: out.Ticket, Origin: origin, ExpiresIn: out.ExpiresIn}, nil
+}
+
+// IsSignIn reports whether err is Chip refusing Brine's Saltbe token
+// (expired, another client, or without the chip scope).
+func IsSignIn(err error) bool {
+	var ae *apiError
+	return errors.As(err, &ae) && ae.Status == http.StatusUnauthorized
+}

@@ -435,3 +435,23 @@ func dirSize(dir string) int64 {
 	})
 	return n
 }
+
+// Embed asks Chip for a frame of its screens (Client.EmbedTicket), while
+// Chip is active.
+func (s *Service) Embed(ctx context.Context) (Embed, error) {
+	if !s.Active(ctx) {
+		return Embed{}, ErrOff
+	}
+	e, err := s.Client().EmbedTicket(ctx)
+	s.Note(err)
+	return e, err
+}
+
+// FrameOrigin is the origin Brine's page may frame for Chip ("" while Chip
+// cannot be offered).
+func (s *Service) FrameOrigin() string {
+	if !s.Available() {
+		return ""
+	}
+	return Origin(s.Server)
+}

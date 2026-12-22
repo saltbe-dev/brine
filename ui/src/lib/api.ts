@@ -286,6 +286,16 @@ export interface ChipStatus {
   vault?: ChipVault;
 }
 
+/** A frame of Chip's own screens (POST /api/v1/chip/embed): a ticket that works once, for a minute. */
+export interface ChipEmbed {
+  /** Chip's /embed page, the ticket in its fragment. */
+  url: string;
+  ticket: string;
+  /** Chip's origin: where the frame's messages come from, and where the ticket goes. */
+  origin: string;
+  expires_in: number;
+}
+
 /** Brine as Chip's vault: its state, never what it keeps. */
 export interface ChipVault {
   state: "connected" | "connecting" | "replaced" | "cloud" | "old-server";
@@ -718,6 +728,8 @@ export const api = {
   chip: () => call<ChipStatus>("GET", "/api/v1/chip"),
   /** sign_in: the Saltbe sign-in must be done again to grant Chip. */
   setChip: (on: boolean) => call<{ status: ChipStatus; sign_in: boolean }>("PUT", "/api/v1/chip", { on }),
+  /** A frame of Chip's screens; refusals carry state (off, sign-in, no-chip, unreachable). */
+  chipEmbed: () => call<ChipEmbed>("POST", "/api/v1/chip/embed", {}),
   cloudflareTest: () =>
     call<{ ok: boolean; protected: boolean; detail: string }>("POST", "/api/v1/network/cloudflare/test"),
 };

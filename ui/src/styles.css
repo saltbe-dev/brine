@@ -2088,7 +2088,7 @@ body {
   border-right-color: transparent;
   animation: spin var(--dur-spin) linear infinite;
 }
-/* ── Mascots: "Calling Brine…" / "Calling Chip…" (components/mascot.tsx) ── */
+/* ── Chip's mascot and "Calling Chip…" (components/mascot.tsx) ── */
 .mascot {
   --mascot-size: 22px;
   --mascot-rgb: 45 212 191;
@@ -2119,14 +2119,8 @@ body {
   height: var(--mascot-size);
   filter: drop-shadow(0 1px 3px rgb(var(--mascot-rgb) / 0.45));
 }
-.mascot-brine .mascot-body {
-  transform: rotate(-8deg);
-}
 .mascot.busy {
   animation: mascot-glow 2.8s var(--ease-in-out) infinite;
-}
-.mascot-brine.busy .mascot-body {
-  animation: mascot-bob-brine 2.4s var(--ease-in-out) infinite;
 }
 .mascot-chip.busy .mascot-body {
   animation: mascot-bob-chip 2.2s var(--ease-in-out) infinite;
@@ -2713,6 +2707,138 @@ button.calling:hover .calling-chev {
   .vicent-show *,
   .vicent-show *::after {
     animation: none !important;
+  }
+}
+
+/* ── The Chip tab (components/chip-tab.tsx) ─────────────────────────────── */
+:root {
+  --chip-ink: #a594fa;
+}
+:root[data-theme="light"] {
+  --chip-ink: #6d4fe6;
+}
+/* In the menu the mascot idles slowly: a showcase, not a signal. */
+.nav-mascot {
+  margin: -4px -1px -4px -2px;
+}
+.nav-mascot.busy {
+  animation-duration: 5.6s;
+}
+.nav-mascot.busy .mascot-body {
+  animation-duration: 4.4s;
+}
+.chip-slot {
+  background: var(--panel);
+}
+.chip-frame {
+  background: var(--panel);
+  transition: opacity 0.35s var(--ease-out, ease-out);
+}
+.chip-opening,
+.chip-notice {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  text-align: center;
+}
+.chip-opening {
+  pointer-events: none;
+  animation: view-in var(--dur-fast) var(--ease-out) both;
+}
+.chip-vault-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 12px 8px;
+  padding: 7px 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--chip-ink) 8%, var(--panel));
+  color: var(--t2);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.chip-vault-bar svg {
+  flex: none;
+  color: var(--chip-ink);
+}
+@media (min-width: 1024px) {
+  .chip-vault-bar {
+    margin: 0 0 10px;
+  }
+}
+.chip-hero {
+  margin-bottom: 2px;
+}
+.chip-show {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background:
+    radial-gradient(120% 140% at 0% 0%, rgb(139 124 246 / 0.12), transparent 55%),
+    radial-gradient(100% 120% at 100% 100%, rgb(45 212 191 / 0.06), transparent 55%), var(--panel);
+  overflow: hidden;
+}
+.cs-line {
+  font: 12px/1.5 var(--mono);
+  color: var(--t2);
+  overflow-wrap: anywhere;
+  animation: vs-in 0.3s ease-out 0.2s both;
+}
+.cs-cli {
+  color: var(--chip-ink);
+  font-weight: 600;
+}
+.cs-err {
+  color: var(--danger);
+}
+.cs-calling {
+  min-height: 34px;
+  animation: vs-in 0.3s ease-out 0.9s both;
+}
+.cs-note {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: baseline;
+  gap: 2px 10px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid color-mix(in srgb, var(--chip-ink) 35%, transparent);
+  background: var(--bg);
+  animation: vs-in 0.4s var(--ease-out, ease-out) 2.1s both;
+}
+.cs-kind {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--chip-ink) 18%, transparent);
+  color: var(--chip-ink);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.cs-text {
+  color: var(--t1);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.cs-from {
+  grid-column: 2;
+  color: var(--t4);
+  font: 11px/1.4 var(--mono);
+}
+@media (prefers-reduced-motion: reduce) {
+  .chip-show *,
+  .chip-opening,
+  .chip-frame {
+    animation: none !important;
+    transition: none !important;
   }
 }
 

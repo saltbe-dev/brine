@@ -48,10 +48,12 @@ describe("ChipView", () => {
     expect(html).not.toContain("Open Chip");
     expect(html).not.toContain("own notes stay");
   });
-  it("links to Chip while it is used, and says Brine's notes stay", () => {
+  it("opens Chip's tab while it is used, never another window, and says Brine's notes stay", () => {
     const html = view(base);
     expect(html).toContain("Stop using Chip");
-    expect(html).toContain('href="https://chip.example.test/"');
+    expect(html).toContain("Open Chip");
+    expect(html).not.toContain('href="https://chip.example.test/"');
+    expect(html).not.toContain('target="_blank"');
     expect(html).toContain("own notes stay on this computer");
   });
   it("says when the vault is offline", () => {
@@ -81,8 +83,8 @@ describe("ChipView", () => {
     expect(html).not.toContain("Brine is connecting to Chip");
   });
   it("shows Chip's mascot, moving only while Chip is on", () => {
-    expect(view(base)).toMatch(/class="mascot mascot-chip busy"[^>]*data-who="chip"/);
-    expect(view({ ...base, enabled: false, active: false })).toMatch(/class="mascot mascot-chip"[^>]*data-who="chip"/);
+    expect(view(base)).toMatch(/class="mascot mascot-chip busy"/);
+    expect(view({ ...base, enabled: false, active: false })).toMatch(/class="mascot mascot-chip"/);
   });
   it("does not blame chip-vault while Brine is connecting", () => {
     const html = view({

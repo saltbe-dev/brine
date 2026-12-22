@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/LucasUltremare/brine/internal/chip"
 	"github.com/LucasUltremare/brine/internal/session"
 )
 
@@ -13,6 +14,51 @@ import (
 func (s *Server) chipRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/chip", s.getChip)
 	mux.HandleFunc("PUT /api/v1/chip", s.auditedFunc("set_chip", nil, s.putChip))
+	mux.HandleFunc("POST /api/v1/chip/embed", s.chipEmbed)
+}
+
+// chipEmbed: POST /api/v1/chip/embed → {url, ticket, origin, expires_in}, a
+// frame of Chip's own screens for the Chip tab (docs/chip.md). Brine asks
+// Chip with its Saltbe token, which never reaches the page; the ticket works
+// once, for a minute. A refusal says why in state: off (Chip is off or not
+// offered), sign-in (sign in to Saltbe again), no-chip (the account has no
+// Chip), unreachable (Chip's server did not answer as it should).
+func (s *Server) chipEmbed(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	refuse := func(code int, state, msg string) {
+		writeJSON(w, code, map[string]string{"error": msg, "state": state})
+	}
+	if !s.Chip.Available() {
+		refuse(http.StatusNotFound, "off", "Chip is not available on this Brine")
+		return
+	}
+	if !s.Chip.Wanted(ctx) {
+		refuse(http.StatusConflict, "off", "Chip is off: turn it on in Settings")
+		return
+	}
+	st := s.Chip.Status(ctx)
+	switch {
+	case !st.SignedIn || !st.Scope:
+		refuse(http.StatusConflict, "sign-in", "sign in to Saltbe to use Chip")
+		return
+	case !st.HasChip:
+		refuse(http.StatusConflict, "no-chip", "this Saltbe account does not have Chip")
+		return
+	}
+	e, err := s.Chip.Embed(ctx)
+	w.Header().Set("Cache-Control", "no-store")
+	switch {
+	case err == nil:
+		writeJSON(w, 200, e)
+	case errors.Is(err, chip.ErrNoChip):
+		refuse(http.StatusConflict, "no-chip", err.Error())
+	case chip.IsSignIn(err):
+		refuse(http.StatusConflict, "sign-in", "Chip refused Brine's Saltbe sign-in: sign in again")
+	case errors.Is(err, chip.ErrOff):
+		refuse(http.StatusConflict, "off", "Chip is off: turn it on in Settings")
+	default:
+		refuse(http.StatusBadGateway, "unreachable", err.Error())
+	}
 }
 
 func (s *Server) getChip(w http.ResponseWriter, r *http.Request) {

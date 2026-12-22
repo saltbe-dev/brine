@@ -353,3 +353,26 @@ func TestNoChipIsRecognised(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestOrigin(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://chip.saltbe.cloud":     "https://chip.saltbe.cloud",
+		"https://chip.saltbe.cloud/":    "https://chip.saltbe.cloud",
+		"http://127.0.0.1:7640":         "http://127.0.0.1:7640",
+		"http://chip.example.com":       "",
+		"off":                           "",
+		"https://u:p@chip.saltbe.cloud": "",
+	} {
+		if got := Origin(in); got != want {
+			t.Errorf("Origin(%q) = %q, want %q", in, got, want)
+		}
+	}
+	s := &Service{Server: "off", Account: &fakeAccount{}}
+	if s.FrameOrigin() != "" {
+		t.Fatal("framed while off")
+	}
+	s.Server = DefaultServer
+	if s.FrameOrigin() != "https://chip.saltbe.cloud" {
+		t.Fatalf("frame origin %q", s.FrameOrigin())
+	}
+}

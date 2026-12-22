@@ -30,6 +30,8 @@ describe("match", () => {
     expect(match("/brine/c/t-1")).toEqual({ name: "brine", tab: "chat", thread: "t-1" });
     expect(match("/vicent")).toEqual({ name: "vicent" });
     expect(match("/vicent/projects/p-1")).toEqual({ name: "vicent" });
+    expect(match("/chip")).toEqual({ name: "chip" });
+    expect(match("/chip/anything")).toEqual({ name: "chip" });
     expect(match("/nope/x")).toEqual({ name: "sessions", view: { kind: "all" } });
   });
   it("round-trips views", () => {

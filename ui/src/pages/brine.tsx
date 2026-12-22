@@ -37,7 +37,7 @@ import { AutopilotSummary, PlanPanel, StopAutopilot } from "../components/autopi
 import { CopyLabel, copyTitle } from "../components/copy";
 import { Icon } from "../components/icons";
 import { useChipActive } from "../components/chip";
-import { Calling, callee } from "../components/mascot";
+import { Calling, callsChip } from "../components/mascot";
 import { useCopy } from "../lib/use-copy";
 import { BetaTag, LocalModelPicker } from "../components/local-ai";
 import { MenuButton } from "../components/menu";
@@ -587,7 +587,8 @@ function movedTo(messages: ChatMessage[], i: number): ChatCLI | undefined {
   return cli && before && cli !== before ? cli : undefined;
 }
 
-function BrineReply({
+/** One of Brine's replies (exported for its tests). */
+export function BrineReply({
   m,
   live,
   chipOn,
@@ -611,18 +612,13 @@ function BrineReply({
   }, [m.parts]);
   const last = m.parts[m.parts.length - 1];
   const waiting = live && (m.parts.length === 0 || last!.type === "tool");
-  // A running call already shows who it calls: no second indicator under it.
-  const running = last?.type === "tool" && last.status === "running";
-  const calling = waiting && !running;
-  // While a mascot says who is called, it stands where the avatar was.
-  const mascot = live && (calling || running);
+  // Calling Chip already says Brine is waiting on it: no second indicator.
+  const callingChip = last?.type === "tool" && last.status === "running" && callsChip(last.name, chipOn);
   return (
     <div className="chat-brine">
-      {mascot ? null : (
-        <span className={cn("brine-avatar", live && "busy")} aria-hidden>
-          <BrineCube size={18} />
-        </span>
-      )}
+      <span className={cn("brine-avatar", live && "busy")} aria-hidden>
+        <BrineCube size={18} />
+      </span>
       <div className="min-w-0 flex-1 space-y-3">
         {movedTo ? <p className="label">Continued with {CLI_NAME[movedTo]}</p> : null}
         {m.parts.map((p, i) =>
@@ -632,7 +628,13 @@ function BrineReply({
             <Markdown key={i} src={p.text ?? ""} caret={live && i === lastText && !waiting} />
           ),
         )}
-        {calling ? <Calling who="brine" /> : null}
+        {waiting && !callingChip ? (
+          <span className="typing" role="status" aria-label="Brine is working">
+            <i />
+            <i />
+            <i />
+          </span>
+        ) : null}
         {live && m.retry && m.cli ? (
           <p className="label" role="status">
             {m.retry.max
@@ -699,27 +701,32 @@ function toolSubject(input: string | undefined): string {
 function ToolCard({ p, chipOn }: { p: ChatPart; chipOn: boolean }) {
   const [open, setOpen] = useState(false);
   const words = TOOL_WORDS[p.name ?? ""];
-  if (p.status === "running")
+  // Chip's memory tools, while Chip is on: Chip's mascot says it is called.
+  if (p.status === "running" && callsChip(p.name, chipOn))
     return (
       <div className="tool-calling">
-        <Calling
-          who={callee(p.name, chipOn)}
-          title={words ? words[0] : p.name}
-          open={open}
-          onToggle={() => setOpen(!open)}
-        />
+        <Calling title={words ? words[0] : p.name} open={open} onToggle={() => setOpen(!open)} />
         {open ? <ToolBody p={p} /> : null}
       </div>
     );
-  const label = words ? words[1] : (p.name ?? "tool");
+  const label = words ? words[p.status === "running" ? 0 : 1] : (p.name ?? "tool");
   const subject = toolSubject(p.input);
   return (
     <div className={cn("tool-card", p.status)}>
       <button type="button" className="tool-head" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className="tool-state" aria-hidden>
-          {p.status === "error" ? <Icon name="x" size={11} /> : <Icon name="check" size={11} />}
+          {p.status === "running" ? (
+            <i className="spin" />
+          ) : p.status === "error" ? (
+            <Icon name="x" size={11} />
+          ) : (
+            <Icon name="check" size={11} />
+          )}
         </span>
-        <span className="trunc">{label}</span>
+        <span className="trunc">
+          {label}
+          {p.status === "running" ? "…" : ""}
+        </span>
         {subject ? <span className="tool-subject trunc">{subject}</span> : null}
         <span className="flex-1" />
         <Icon name="chev-d" size={13} className={cn("shrink-0 transition-transform", open && "rotate-180")} />

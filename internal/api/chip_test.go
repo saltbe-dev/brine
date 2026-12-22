@@ -2,6 +2,9 @@ package api
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -53,5 +56,86 @@ func TestChipRoutes(t *testing.T) {
 	}
 	if w := e.do("PUT", "127.0.0.1:7433", "/api/v1/chip", e.owner, `{"on":false}`); w.Code != 200 || e.srv.Chip.Wanted(context.Background()) {
 		t.Fatalf("off: %d %s", w.Code, w.Body)
+	}
+}
+
+// The Chip tab's frame: Brine asks Chip for a ticket with its Saltbe token,
+// which never reaches the page, and takes only Chip's own /embed page.
+func TestChipEmbed(t *testing.T) {
+	e := newPairEnv(t)
+	answer := ""
+	code := 200
+	var auth string
+	chipSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/memory/status" {
+			_, _ = w.Write([]byte(`{}`))
+			return
+		}
+		if r.URL.Path != "/api/v1/embed/ticket" || r.Method != "POST" || r.Header.Get("Origin") != "" {
+			w.WriteHeader(404)
+			return
+		}
+		auth = r.Header.Get("Authorization")
+		w.WriteHeader(code)
+		_, _ = w.Write([]byte(answer))
+	}))
+	t.Cleanup(chipSrv.Close)
+	acc := &chipAccount{p: saltbe.Profile{Email: "a@example.test", Scopes: []string{"chip"}, Products: []string{"chip"}}}
+	e.srv.Chip = &chip.Service{Server: chipSrv.URL, Account: acc, Settings: e.auth.Store}
+	post := func() (int, map[string]any) {
+		w := e.do("POST", "127.0.0.1:7433", "/api/v1/chip/embed", e.owner, "{}")
+		var out map[string]any
+		_ = json.Unmarshal(w.Body.Bytes(), &out)
+		if strings.Contains(w.Body.String(), "Bearer") || strings.Contains(w.Body.String(), `"at"`) {
+			t.Fatalf("the Saltbe token reached the page: %s", w.Body)
+		}
+		return w.Code, out
+	}
+
+	if c, out := post(); c != 409 || out["state"] != "off" {
+		t.Fatalf("off: %d %v", c, out)
+	}
+	_ = e.srv.Chip.SetWanted(context.Background(), true)
+
+	answer = `{"url":"` + chipSrv.URL + `/embed#ticket=T1","ticket":"T1","expires_in":60}`
+	c, out := post()
+	if c != 200 || out["url"] != chipSrv.URL+"/embed#ticket=T1" || out["ticket"] != "T1" || out["origin"] != chipSrv.URL || auth != "Bearer at" {
+		t.Fatalf("frame: %d %v (auth %q)", c, out, auth)
+	}
+
+	// Not Chip's own /embed page, or a ticket that is not the address's.
+	for _, bad := range []string{
+		`{"url":"https://evil.example/embed#ticket=T1","ticket":"T1"}`,
+		`{"url":"` + chipSrv.URL + `/login#ticket=T1","ticket":"T1"}`,
+		`{"url":"` + chipSrv.URL + `/embed#ticket=T1","ticket":"T2"}`,
+		`{"url":"` + chipSrv.URL + `/embed","ticket":""}`,
+	} {
+		answer = bad
+		if c, out := post(); c != 502 || out["state"] != "unreachable" {
+			t.Fatalf("%s: %d %v", bad, c, out)
+		}
+	}
+
+	code, answer = 401, `{"error":"invalid_token"}`
+	if c, out := post(); c != 409 || out["state"] != "sign-in" {
+		t.Fatalf("401: %d %v", c, out)
+	}
+	code, answer = 403, `{"error":"no_product","message":"this Saltbe account does not have Chip"}`
+	if c, out := post(); c != 409 || out["state"] != "no-chip" {
+		t.Fatalf("403: %d %v", c, out)
+	}
+
+	// Signed in without the scope: sign in again, Chip is not asked.
+	acc.p.Scopes = nil
+	auth = ""
+	if c, out := post(); c != 409 || out["state"] != "sign-in" || auth != "" {
+		t.Fatalf("no scope: %d %v", c, out)
+	}
+
+	// A view-only device gets no frame.
+	acc.p.Scopes = []string{"chip"}
+	viewer := e.pairAs("view", "TV")
+	if w := e.do("POST", "192.168.1.20:7433", "/api/v1/chip/embed", viewer, "{}"); w.Code != 403 {
+		t.Fatalf("viewer: %d", w.Code)
 	}
 }

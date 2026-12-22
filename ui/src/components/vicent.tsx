@@ -1,18 +1,10 @@
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type CSSProperties,
-} from "react";
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { cn } from "../brand";
 import { api, ApiError } from "../lib/api";
 import { navigate, usePath, type Route } from "../lib/router";
 import { formatBytes } from "../lib/sessions";
 import { FRAME_SANDBOX, readFrameMessage } from "../lib/preview";
+import { frameSlot, useRect, type Rect } from "../lib/frame-slot";
 import {
   keepsFrame,
   pathFromLocation,
@@ -39,55 +31,12 @@ import { Switch } from "./status";
 // hides it and coming back shows it as it was, without loading it again. The
 // Vicent page only marks out its place (the slot); the frame follows it.
 
-let slot: HTMLElement | null = null;
-const slotListeners = new Set<() => void>();
-function setSlot(el: HTMLElement | null) {
-  slot = el;
-  slotListeners.forEach((l) => l());
-}
-function useSlot(): HTMLElement | null {
-  return useSyncExternalStore(
-    (l) => {
-      slotListeners.add(l);
-      return () => slotListeners.delete(l);
-    },
-    () => slot,
-  );
-}
+const vicentSlot = frameSlot();
+const setSlot = vicentSlot.set;
+const useSlot = vicentSlot.use;
 
 /** Where Vicent was last, so the menu brings you back there. */
 let lastPath = "/";
-
-type Rect = { top: number; left: number; width: number; height: number };
-
-/** The slot's place on the screen, followed as the layout or the phone's keyboard moves it. */
-function useRect(el: HTMLElement | null): Rect | null {
-  const [r, setR] = useState<Rect | null>(null);
-  useLayoutEffect(() => {
-    if (!el) return;
-    const on = () => {
-      const b = el.getBoundingClientRect();
-      setR((p) =>
-        p && p.top === b.top && p.left === b.left && p.width === b.width && p.height === b.height
-          ? p
-          : { top: b.top, left: b.left, width: b.width, height: b.height },
-      );
-    };
-    on();
-    const ro = new ResizeObserver(on);
-    ro.observe(el);
-    window.addEventListener("resize", on);
-    window.visualViewport?.addEventListener("resize", on);
-    window.visualViewport?.addEventListener("scroll", on);
-    return () => {
-      ro.disconnect();
-      window.removeEventListener("resize", on);
-      window.visualViewport?.removeEventListener("resize", on);
-      window.visualViewport?.removeEventListener("scroll", on);
-    };
-  }, [el]);
-  return r;
-}
 
 /** On a phone, the height above the keyboard while it is open (iOS ignores interactive-widget). */
 function useKeyboardHeight(): number | null {

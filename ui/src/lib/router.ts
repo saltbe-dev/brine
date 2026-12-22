@@ -82,6 +82,7 @@ export type Route =
   | { name: "settings"; tab: SettingsTab }
   | { name: "welcome" }
   | { name: "vicent" }
+  | { name: "chip" }
   | { name: "pair" }
   | { name: "auth" }
   | { name: "connect" };
@@ -103,6 +104,9 @@ export function match(path: string): Route {
     case "vicent":
       // The rest of the address is the path inside Vicent (lib/vicent.ts).
       return { name: "vicent" };
+    case "chip":
+      // Chip's own screens move inside its frame, not in Brine's address.
+      return { name: "chip" };
     case "trash":
       return { name: "trash" };
     case "tasks":

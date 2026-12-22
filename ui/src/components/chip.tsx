@@ -3,6 +3,7 @@ import { api, type ChipStatus, type ChipVault } from "../lib/api";
 import { useFeedEvent } from "../lib/feed";
 import { Icon } from "./icons";
 import { Mascot } from "./mascot";
+import { navigate } from "../lib/router";
 
 /** What the Chip card says, from the status. */
 export type ChipState =
@@ -98,7 +99,7 @@ export function ChipView({
   return (
     <section className="card p-5" aria-label="Chip">
       <div className="flex flex-wrap items-center gap-3">
-        <Mascot who="chip" size={22} busy={state === "online"} />
+        <Mascot size={22} busy={state === "online"} />
         <div className="min-w-0 flex-1">
           <p className="h3">Chip</p>
           <p className={warn ? "sub c-wait" : "sub"} role="status">
@@ -130,10 +131,11 @@ export function ChipView({
           Your Saltbe account
         </a>
       ) : null}
-      {st.active && st.url ? (
-        <a className="btn sm mt-3" href={st.url} target="_blank" rel="noopener noreferrer">
-          <Icon name="ext" size={14} /> Open Chip
-        </a>
+      {st.active ? (
+        // Chip opens inside Brine, in its tab: never in another window.
+        <button type="button" className="btn sm mt-3" onClick={() => navigate("/chip")}>
+          <Mascot size={9} /> Open Chip
+        </button>
       ) : null}
       {st.enabled && st.vault ? <VaultLine v={st.vault} /> : null}
       {st.enabled ? (

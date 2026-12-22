@@ -26,6 +26,7 @@ reuses them; they can be revoked on Chip's Connect page.
 | What                                     | How                                                                                                             |
 | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | A session's memory tools                 | Same names, on Brine's MCP server. Brine calls Chip's `/mcp` with the project's Chip key, as the session's CLI. |
+| A session's brief, as its CLI starts     | The same brief, in the CLI's own instructions (see "Sessions" below).                                           |
 | Brine's own agent (sees every project)   | Chip's `/api/v1/memory…` with the Saltbe access token. Forgetting a project or everything is done in Chip.      |
 | A task's note, when the task is reviewed | `POST /api/v1/memory`, author `task` (Chip's review applies). The changed files go in the text.                 |
 | The brief for a task's session           | `GET /api/v1/memory/brief?project=…&tools=true`; nothing when Chip's brief is off for the project.              |
@@ -44,6 +45,50 @@ reuses them; they can be revoked on Chip's Connect page.
   Turning Chip off brings them back.
 - **Nothing of Chip in Brine.** Brine sends plain HTTP; the token's signature, the scope, the
   product, the key and its project are checked on Chip's server on every call.
+
+## Sessions
+
+Every coding session (Claude Code, Codex, Gemini CLI, Antigravity, and Claude Code with a
+local model) gets memory while it is on, Chip's or Brine's own:
+
+- **The memory tools.** The session's container is given Brine's MCP endpoint (the host
+  gateway, or the socket on rootless Podman) and its CLI a token of its own,
+  `brine_mem_<session>_…`, on `brine-launch`'s stdin. With that token the CLI sees only the
+  memory tools, for its own project; Brine's other tools are refused, even by name. Where
+  the endpoint is on the host's loopback (rootless Podman with slirp4netns), a session is
+  never given the loopback: it goes without memory tools.
+- **The brief.** As the CLI starts, Brine asks for the project's brief (Chip's, or Brine's own
+  when its brief is on) and puts it in the CLI's instructions: Claude Code's system prompt
+  (`--append-system-prompt`), Codex's `developer_instructions`, a context file of its own for
+  Gemini CLI (`~/.gemini/BRINE-MEMORY.md`, next to the person's `GEMINI.md`), the MCP
+  server's instructions for Antigravity. The agent starts knowing what earlier sessions
+  found, and searches instead of reading the code again. A task's session has it there
+  already, so the task's prompt does not repeat it.
+- **First use.** A project nothing has used with Chip yet is registered on the first call
+  (its key is made then).
+- `brine-launch` speaks protocol 3 for this. A session whose image's launcher is older starts
+  without memory, as before.
+
+## The Chip tab
+
+**Chip**, in the menu right under Vicent, shows Chip's own screens inside Brine, in a frame:
+nothing opens in another window, and Brine carries none of Chip's screens.
+
+1. The page asks Brine's daemon, `POST /api/v1/chip/embed`. The daemon asks Chip,
+   `POST /api/v1/embed/ticket`, with its Saltbe access token, which never reaches the page.
+   Chip answers with its `/embed` page and a ticket that works once, for a minute, in the
+   address's fragment. The daemon takes only Chip's own origin and `/embed`.
+2. The frame (`sandbox="allow-scripts allow-same-origin allow-forms allow-downloads"`: no
+   popups, no top navigation) trades the ticket for a token of its own. Brine's CSP allows
+   Chip's origin in `frame-src`.
+3. When the frame needs a new ticket it posts `{type: "chip:need-ticket"}`; Brine answers
+   `{type: "chip:ticket", ticket}`, posted to Chip's origin only. Brine takes the frame's
+   messages only from its window and Chip's origin.
+4. While Chip is not used, the tab is Brine's showcase of Chip, with a button to use it (or
+   to sign in, or to get it on the Saltbe account page). View-only devices get no frame.
+
+The frame stays loaded across tabs, like Vicent's. While Brine, which keeps the notes, is
+connecting to Chip, a line above the frame says so.
 
 ## Brine as the vault
 

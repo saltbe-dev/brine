@@ -247,7 +247,7 @@
   }
 }
 
-/* Saltbe's mascots (components/mascot.tsx). */
+/* Chip's mascot (components/mascot.tsx). */
 @keyframes mascot-glow {
   0%,
   100% {
@@ -259,16 +259,6 @@
     box-shadow:
       inset 0 0 0 1px rgb(var(--mascot-rgb) / 0.22),
       0 0 20px rgb(var(--mascot-rgb) / 0.32);
-  }
-}
-
-@keyframes mascot-bob-brine {
-  0%,
-  100% {
-    transform: translateY(0) rotate(-8deg);
-  }
-  50% {
-    transform: translateY(-1.5px) rotate(-4deg);
   }
 }
 

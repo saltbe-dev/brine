@@ -661,7 +661,15 @@ func up(args []string) error {
 		}()
 	}
 	handler := apiSrv.Handler()
-	webHandler := auth.Wrap(handler, web.HandlerFrames(pv.frames))
+	// The Chip tab frames Chip's own screens (docs/chip.md).
+	frames := func(r *http.Request) []string {
+		out := pv.frames(r)
+		if o := chipSvc.FrameOrigin(); o != "" {
+			out = append(out, o)
+		}
+		return out
+	}
+	webHandler := auth.Wrap(handler, web.HandlerFrames(frames))
 	netMgr := netx.New(netx.Config{
 		Store: st, Vault: vlt, Handler: webHandler, Port: portNum, DataDir: data, Log: log,
 		SetHosts:     auth.SetHosts,

@@ -27,6 +27,7 @@ import { useReadOnly } from "../lib/me";
 import { dock, useDock } from "../lib/brine-dock";
 import { useUpdate } from "../lib/update";
 import { VicentNav } from "./vicent";
+import { ChipNav } from "./chip-tab";
 
 // ---------- search (shared by the sidebar and the session list) ----------
 
@@ -272,6 +273,7 @@ export function Sidebar({
         />
       )}
       <VicentNav current={route.name === "vicent"} go={go} />
+      <ChipNav current={route.name === "chip"} go={go} />
       {/* No count: memory is not an inbox. Off: nothing about it shows. */}
       {memoryOn ? (
         <Nav icon="memory" label="Memory" current={route.name === "memory"} onClick={() => go("/memory")} />
