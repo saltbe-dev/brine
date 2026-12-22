@@ -203,11 +203,16 @@ the changes back through **Review changes from Vicent**, and nothing enters the 
   git does not ignore), built in a throwaway index and kept at `refs/brine/vicent/<link>/base`:
   the session's index, branch, stash and files do not move. `.env`, `.env.*` and `.envrc` never
   go, even when tracked (`.env.example`, `.sample`, `.template`, `.dist`, `.defaults` do);
-  their names are told in `missing`. Symlinks go as links. Cap: 100 MB of bundle.
+  their names are told in `missing`. Dependencies and build output never go either, at any
+  depth and whatever `.gitignore` says (Vicent runs its own install): `node_modules/`, `.vite/`,
+  `.next/`, `.nuxt/`, `.svelte-kit/`, `.astro/`, `dist/`, `build/`, `.turbo/`, `.cache/`,
+  `.parcel-cache/`, `coverage/` (one list, `buildDirs` in `internal/session/bridge.go`). Symlinks go as links. Cap: 100 MB of bundle.
 - `link` is `sha256(instance, session id, app folder)`, 24 hex. The app folder is the working
   directory of the preview port's server (`brine-launch ports` reports it).
 - **Back:** `base..head` is fetched into `refs/brine/vicent/<link>/theirs` only if head
-  descends from the base. A new `vicent.json`, `.vicent/` or `.env*` from Vicent is left out.
+  descends from the base. A new `vicent.json`, `.vicent/` or `.env*` from Vicent is left out,
+  and so is any change under those same dependency and build folders: it is not in the review
+  or its file count and never written into the session.
   The review is the diff of base..theirs, and the three-way merge against the work tree as it
   is now (`git merge-tree`). With a conflict nothing changes; the review lists the files and
   offers **Ask the agent to merge**, which tells the session's CLI the two commit ids and the

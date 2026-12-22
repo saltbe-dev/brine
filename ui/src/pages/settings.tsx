@@ -43,6 +43,7 @@ import { AgentPanel } from "../components/agent";
 import { ConfirmSheet } from "../components/dialogs";
 import { FORGET_ALL_NOTE, forgetProjectNote, MemorySettingsView } from "../components/memory-parts";
 import { MenuButton } from "../components/menu";
+import { CopyButton } from "../components/copy";
 import { Icon, type IconName } from "../components/icons";
 import { LanguagePicker } from "../components/language";
 import { LocalAIPanel } from "../components/local-ai";
@@ -208,10 +209,6 @@ function Row({
   );
 }
 
-function copy(text: string) {
-  void navigator.clipboard?.writeText(text);
-}
-
 // ---------------------------------------------------------------- devices
 
 function useCountdown(until: string | undefined): number {
@@ -337,14 +334,7 @@ function DevicesTab({ onError }: { onError: (m: string) => void }) {
                 </span>
               ))}
               {code ? (
-                <button
-                  type="button"
-                  className="icon-btn ml-1 self-center"
-                  aria-label="Copy code"
-                  onClick={() => copy(code.code)}
-                >
-                  <Icon name="copy" size={14} />
-                </button>
+                <CopyButton text={code.code} label="" className="icon-btn ml-1 self-center" ariaLabel="Copy code" />
               ) : null}
             </div>
             <div className="mt-3 flex flex-wrap items-center gap-3">
@@ -613,9 +603,7 @@ function NetworkTab({ onError }: { onError: (m: string) => void }) {
                     <Icon name="lock" size={13} className="text-[var(--t3)]" />
                     <span className="trunc">{ts.url}</span>
                   </span>
-                  <button type="button" className="btn" onClick={() => copy(ts.url!)}>
-                    <Icon name="copy" size={14} /> Copy
-                  </button>
+                  <CopyButton text={ts.url} />
                   <a className="btn" href={ts.url} target="_blank" rel="noreferrer">
                     <Icon name="ext" size={14} /> Open
                   </a>

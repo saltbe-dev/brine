@@ -2,6 +2,7 @@ import { Cube, cn } from "../brand";
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { t } from "../lib/i18n";
 import { api, type Usage } from "../lib/api";
+import { copyOr } from "../lib/clipboard";
 import { useFeed } from "../lib/feed";
 import { filesPath, navigate, type Route, type View } from "../lib/router";
 import {
@@ -480,7 +481,7 @@ function SessionCard({
                   {
                     label: "Copy attach command",
                     icon: "copy" as const,
-                    onSelect: () => void navigator.clipboard?.writeText(`brine attach ${s.name}`),
+                    onSelect: () => copyOr(`brine attach ${s.name}`, onError),
                   },
                   "sep" as const,
                   ...(s.status === "creating"

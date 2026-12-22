@@ -1497,5 +1497,8 @@
   "Bringing in…": "Trayendo…",
   "has no remote yet": "todavía no tiene remoto",
   "This screen edits main on the project's remote and sends changes there, so it needs an origin, such as a GitHub repository. In the project's folder, add one and push your branch, then check again:": "Esta pantalla edita main en el remoto del proyecto y envía allí los cambios, así que necesita un origin, como un repositorio de GitHub. En la carpeta del proyecto, añade uno y haz push de tu rama; luego vuelve a comprobar:",
-  "Until then, a session works on the folder's own code.": "Mientras tanto, una sesión trabaja con el código de la propia carpeta."
+  "Until then, a session works on the folder's own code.": "Mientras tanto, una sesión trabaja con el código de la propia carpeta.",
+  "Not copied": "No copiado",
+  "Could not copy. Select the text and copy it by hand.": "No se pudo copiar. Selecciona el texto y cópialo a mano.",
+  "Click to copy": "Haz clic para copiar"
 }

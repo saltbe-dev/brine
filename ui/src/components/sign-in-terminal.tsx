@@ -5,7 +5,9 @@ import { Terminal } from "@xterm/xterm";
 import { useEffect, useRef, useState } from "react";
 import { wsURL } from "../lib/api";
 import { signInLink } from "../lib/sign-in-link";
+import { CopyLabel, copyTitle } from "./copy";
 import { Icon } from "./icons";
+import { useCopy } from "../lib/use-copy";
 import { terminalTheme } from "./term-theme";
 
 type State = "starting" | "live" | "ended" | "failed";
@@ -46,7 +48,7 @@ export default function SignInTerminal({
   useEffect(() => {
     endRef.current = onEnd;
   });
-  const [copied, setCopied] = useState(false);
+  const [copyState, copy] = useCopy();
   // Nothing on screen yet: the container may still be starting.
   const [quiet, setQuiet] = useState(true);
   const [slow, setSlow] = useState(false);
@@ -196,13 +198,11 @@ export default function SignInTerminal({
           onClick={() => {
             const t = io.current.copy();
             if (!t) return;
-            void navigator.clipboard?.writeText(t.replace(/\s+/g, "")).then(() => {
-              setCopied(true);
-              setTimeout(() => setCopied(false), 1500);
-            });
+            copy(t.replace(/\s+/g, ""));
           }}
+          title={copyTitle(copyState, "Copy selection")}
         >
-          <Icon name={copied ? "check" : "copy"} size={13} /> {copied ? "Copied" : "Copy selection"}
+          <CopyLabel state={copyState} label="Copy selection" />
         </button>
       </div>
     </div>

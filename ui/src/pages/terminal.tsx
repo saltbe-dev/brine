@@ -6,7 +6,7 @@ import { Terminal } from "@xterm/xterm";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, wsURL } from "../lib/api";
 import { backoff } from "../lib/backoff";
-import { copyText, frames, osc52, readClipboard } from "../lib/clipboard";
+import { copyOr, copyText, frames, osc52, readClipboard } from "../lib/clipboard";
 import { addSessionFile, filesIn, pickFiles } from "../lib/files";
 import { useFeed, useFeedEvent } from "../lib/feed";
 import { mainNews, type Sent } from "../lib/workfiles";
@@ -181,7 +181,7 @@ export function TerminalPage({ name, onError }: { name: string; onError: (m: str
         {
           label: "Copy branch name",
           icon: "copy",
-          onSelect: () => void navigator.clipboard?.writeText(session.branch),
+          onSelect: () => copyOr(session.branch, onError),
         },
       );
   }

@@ -7,7 +7,8 @@ import { useFeed } from "../lib/feed";
 import { navigate } from "../lib/router";
 import { AGENT_PROJECT, plural, type Project } from "../lib/sessions";
 import { taskStore, useTasks } from "../lib/tasks";
-import { Icon } from "./icons";
+import { CopyIcon, copyTitle } from "./copy";
+import { useCopy } from "../lib/use-copy";
 import { ProjectUpdate } from "./project-update";
 import { Field, Sheet } from "./sheet";
 import { Switch } from "./status";
@@ -25,6 +26,7 @@ export function ProjectSettingsSheet({
   const { sessions } = useFeed();
   const { info, set } = useAgentInfo();
   const tasks = useTasks();
+  const [copyState, copy] = useCopy();
   const accounts = useAccounts();
   const github = githubAccounts(accounts);
   // What this project chose ("": the default account), which may be gone.
@@ -104,10 +106,10 @@ export function ProjectSettingsSheet({
               type="button"
               className="icon-btn"
               aria-label="Copy the folder path"
-              title="Copy"
-              onClick={() => void navigator.clipboard?.writeText(p.host_path)}
+              title={copyTitle(copyState)}
+              onClick={() => copy(p.host_path)}
             >
-              <Icon name="copy" size={15} />
+              <CopyIcon state={copyState} size={15} />
             </button>
           </div>
         </Field>
