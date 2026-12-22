@@ -2594,3 +2594,27 @@ body {
 .account-here {
   box-shadow: inset 3px 0 0 var(--primary);
 }
+
+/* Code in a line of the chat copies on a click; it says so for a moment. */
+.code.copyable {
+  cursor: copy;
+  position: relative;
+}
+.code.copyable:hover {
+  background: rgb(var(--ink) / 0.14);
+}
+.code.copyable[data-copy]::after {
+  content: attr(data-copy);
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 4px);
+  transform: translateX(-50%);
+  padding: 2px 6px;
+  border-radius: 5px;
+  font: 500 10.5px/1.3 var(--font-sans);
+  white-space: nowrap;
+  color: var(--t1);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  pointer-events: none;
+}

@@ -11,6 +11,12 @@ version is listed as unreleased.
   depth, no longer go to Vicent, and Vicent's changes there are not reviewed, counted or
   brought into the session. A project without a `.gitignore` sent its whole `node_modules`,
   and a Vite cache file came back as a change.
+- **Copy buttons work over plain HTTP.** The chat's code blocks, the project folder, the
+  sign-in code, the Tailscale address, the selection in a sign-in terminal and the menus' Copy
+  branch name and Copy attach command now copy where the browser gives no clipboard API
+  (Brine opened from another computer). They say **Copied** only when it worked, and **Not
+  copied** with a short hint when the browser refuses. Paths and code in a line of the chat
+  copy with a click; selecting text in them still just selects.
 
 ## 0.8.0 (2026-12-21)
 

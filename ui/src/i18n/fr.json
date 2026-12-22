@@ -1378,5 +1378,8 @@
   "{0} \u00b7 1 file": "{0} · 1 fichier",
   "Brought into {0}, uncommitted: 1 file changed in the work tree.": "Apporté dans {0}, sans commit : 1 fichier modifié dans l'arbre de travail.",
   "Brought into {0}: one commit with 1 file.": "Apporté dans {0} : un commit avec 1 fichier.",
-  "For {0} \u00b7 1 file. Nothing enters the session's code before you accept.": "Pour {0} · 1 fichier. Rien n'entre dans le code de la session avant que vous acceptiez."
+  "For {0} \u00b7 1 file. Nothing enters the session's code before you accept.": "Pour {0} · 1 fichier. Rien n'entre dans le code de la session avant que vous acceptiez.",
+  "Not copied": "Non copié",
+  "Could not copy. Select the text and copy it by hand.": "Copie impossible. Sélectionnez le texte et copiez-le à la main.",
+  "Click to copy": "Cliquer pour copier"
 }

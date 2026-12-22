@@ -10,16 +10,39 @@ export async function copyText(text: string): Promise<boolean> {
   } catch {
     /* not allowed: try the old way */
   }
-  const before = document.activeElement as HTMLElement | null;
-  const el = document.createElement("textarea");
-  el.value = text;
-  el.style.cssText = "position:fixed;top:0;left:0;opacity:0";
-  document.body.append(el);
-  el.select();
-  const ok = document.execCommand("copy");
-  el.remove();
-  before?.focus();
+  try {
+    const before = document.activeElement as HTMLElement | null;
+    const el = document.createElement("textarea");
+    el.value = text;
+    el.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+    document.body.append(el);
+    el.select();
+    const ok = document.execCommand("copy");
+    el.remove();
+    before?.focus();
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+/** What a copy button shows: "copied" only when the text is on the clipboard. */
+export type CopyState = "idle" | "copied" | "failed";
+
+/** The short warning when the browser refuses. */
+export const COPY_FAILED = "Could not copy. Select the text and copy it by hand.";
+
+/** Copies text and tells set how it went, then back to idle after a moment. */
+export async function copyWith(text: string, set: (s: CopyState) => void, ms = 1500): Promise<boolean> {
+  const ok = await copyText(text);
+  set(ok ? "copied" : "failed");
+  setTimeout(() => set("idle"), ok ? ms : ms * 2);
   return ok;
+}
+
+/** Copies text; a failure goes to onError (for menu items, which show no state). */
+export function copyOr(text: string, onError: (m: string) => void): void {
+  void copyText(text).then((ok) => ok || onError(COPY_FAILED));
 }
 
 /** What the clipboard holds, for a Paste button. Null: the browser does not let a button read it. */

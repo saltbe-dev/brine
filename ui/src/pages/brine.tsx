@@ -34,7 +34,9 @@ import { AGENT_PROJECT, phaseOf, type Phase, type Session } from "../lib/session
 import { BrineCube, CLI_COLOR } from "../components/cli-cube";
 import { InlineApprovals, ModeSwitch } from "../components/agent";
 import { AutopilotSummary, PlanPanel, StopAutopilot } from "../components/autopilot";
+import { CopyLabel, copyTitle } from "../components/copy";
 import { Icon } from "../components/icons";
+import { useCopy } from "../lib/use-copy";
 import { BetaTag, LocalModelPicker } from "../components/local-ai";
 import { MenuButton } from "../components/menu";
 import { Sheet } from "../components/sheet";
@@ -739,11 +741,7 @@ function renderInline(c: Inline[], key = ""): ReactNode[] {
       case "i":
         return <em key={k}>{renderInline(n.c, k)}</em>;
       case "code":
-        return (
-          <code key={k} className="code">
-            {n.v}
-          </code>
-        );
+        return <InlineCode key={k} v={n.v} />;
       case "a":
         return (
           <a key={k} href={n.href} target="_blank" rel="noreferrer noopener" className="link">
@@ -754,22 +752,35 @@ function renderInline(c: Inline[], key = ""): ReactNode[] {
   });
 }
 
+/**
+ * Code in a line of the chat (a path, a command): a click copies it, unless
+ * the click ends a selection of text.
+ */
+function InlineCode({ v }: { v: string }) {
+  const [state, copy] = useCopy();
+  return (
+    <code
+      className="code copyable"
+      data-copy={state === "idle" ? undefined : state === "copied" ? "Copied" : "Not copied"}
+      title={copyTitle(state, "Click to copy")}
+      onClick={() => {
+        if (!window.getSelection()?.isCollapsed) return;
+        copy(v);
+      }}
+    >
+      {v}
+    </code>
+  );
+}
+
 function CodeBlock({ lang, v }: { lang: string; v: string }) {
-  const [copied, setCopied] = useState(false);
+  const [state, copy] = useCopy();
   return (
     <div className="md-pre">
       <div className="md-pre-head">
         <span>{lang || "text"}</span>
-        <button
-          type="button"
-          onClick={() =>
-            void navigator.clipboard.writeText(v).then(() => {
-              setCopied(true);
-              setTimeout(() => setCopied(false), 1500);
-            })
-          }
-        >
-          <Icon name={copied ? "check" : "copy"} size={12} /> {copied ? "Copied" : "Copy"}
+        <button type="button" title={copyTitle(state)} onClick={() => copy(v)}>
+          <CopyLabel state={state} size={12} />
         </button>
       </div>
       <pre>{v}</pre>
