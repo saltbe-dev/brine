@@ -277,9 +277,9 @@ docs/              design notes and the UI mockups
   may name any model readied for local use (`*-brine-32k`), and nothing else.
 - After a container starts, host-side git never runs inside a session clone, because the
   agent controls that clone's config.
-- The Files tab reads and writes a session's clone only in its container, with paths checked
-  twice (in the daemon, and with `realpath` in the container) so links cannot lead out of
-  `/workspace`; see [files-tab.md](docs/files-tab.md).
+- A project's Files screen edits its own working copy, never a session's clone; its sends go
+  through the gitleaks scan, and the project's `.env` files reach a session only through its
+  container, with paths checked with `realpath` there; see [files-tab.md](docs/files-tab.md).
 - Local AI (beta): a session never gets the model server's address. Its CLI talks to
   Brine's `/llm/` proxy (on the MCP endpoint) with a token for that one session (an HMAC of
   its id, sent on stdin), which works only while the session is running with a local
