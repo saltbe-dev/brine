@@ -36,9 +36,32 @@ describe("BrineReply", () => {
     expect(off).not.toContain("Calling Chip");
     expect(off).toContain("tool-card running");
   });
-  it("shows a finished memory call as a card, like any other", () => {
+  it("keeps Calling Chip on screen for a quick call that finished while live", () => {
+    // Calls to Chip often end before the chat draws them running.
     const html = reply([{ type: "tool", name: "memory_search", status: "done", input: "{}", output: "[]" }]);
-    expect(html).toContain("tool-card done");
+    expect(html).toContain("Calling Chip");
+    expect(html).toContain("calling-dots");
+  });
+  it("shows a finished call to Chip with Chip's resting mascot and what Chip did", () => {
+    const html = reply(
+      [{ type: "tool", name: "memory_write", status: "done", input: "{}", output: "ok" }],
+      true,
+      false,
+    );
+    expect(html).toContain("Chip kept a note");
+    expect(html).toContain("mascot-chip");
+    expect(html).not.toContain("calling-dots");
     expect(html).not.toContain("Calling Chip");
+    const failed = reply([{ type: "tool", name: "memory_search", status: "error", input: "{}" }], true, false);
+    expect(failed).toContain("Chip could not answer");
+  });
+  it("shows a finished memory call as Brine's card while Chip is off", () => {
+    const html = reply(
+      [{ type: "tool", name: "memory_search", status: "done", input: "{}", output: "[]" }],
+      false,
+      false,
+    );
+    expect(html).toContain("tool-card done");
+    expect(html).not.toContain("Chip");
   });
 });

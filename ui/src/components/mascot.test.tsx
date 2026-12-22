@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Calling, callsChip, Mascot } from "./mascot";
+import { Calling, callsChip, chipDone, Mascot } from "./mascot";
 
 /** This device's motion setting, as matchMedia would answer it. */
 const motion = (reduce: boolean) =>
@@ -40,6 +40,14 @@ describe("Mascot", () => {
     const still = renderToStaticMarkup(<Mascot busy />);
     expect(still).toContain('class="mascot mascot-chip still"');
     expect(still).not.toContain("busy");
+  });
+});
+
+describe("chipDone", () => {
+  it("says what Chip did, under any prefix", () => {
+    expect(chipDone("mcp__brine__memory_search", false)).toBe("Chip searched the notes");
+    expect(chipDone("memory_write", false)).toBe("Chip kept a note");
+    expect(chipDone("memory_write", true)).toBe("Chip could not answer");
   });
 });
 

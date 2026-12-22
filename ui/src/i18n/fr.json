@@ -1561,5 +1561,12 @@
   "fix": "correctif",
   "slices.Chunk needs Go 1.23: bump the go line in go.mod": "slices.Chunk demande Go 1.23 : montez la ligne go dans go.mod",
   "claude · 3 days ago": "claude · il y a 3 jours",
-  "Brine is working": "Brine travaille"
+  "Brine is working": "Brine travaille",
+  "Chip searched the notes": "Chip a cherché dans les notes",
+  "Chip followed a note": "Chip a suivi une note",
+  "Chip kept a note": "Chip a gardé une note",
+  "Chip read the project's history": "Chip a lu l'historique du projet",
+  "Chip forgot a note": "Chip a oublié une note",
+  "Chip could not answer": "Chip n'a pas pu répondre",
+  "Chip answered": "Chip a répondu"
 }

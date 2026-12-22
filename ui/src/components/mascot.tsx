@@ -67,12 +67,15 @@ export function Mascot({ size = 22, busy = false, className }: { size?: number; 
  */
 export function Calling({
   title,
+  done,
   open,
   onToggle,
   className,
 }: {
   /** What the call does, in words (shown on hover). */
   title?: string;
+  /** The call is over: Chip's mascot rests and says what Chip did. */
+  done?: string;
   open?: boolean;
   onToggle?: () => void;
   className?: string;
@@ -80,17 +83,19 @@ export function Calling({
   const still = useReducedMotion();
   const body = (
     <>
-      <Mascot busy size={20} />
-      <span className="calling-text">Calling Chip</span>
-      <span className="calling-dots" aria-hidden>
-        <i />
-        <i />
-        <i />
-      </span>
+      <Mascot busy={!done} size={20} />
+      <span className="calling-text">{done ?? "Calling Chip"}</span>
+      {done ? null : (
+        <span className="calling-dots" aria-hidden>
+          <i />
+          <i />
+          <i />
+        </span>
+      )}
       <Icon name="chev-r" size={14} className={cn("calling-chev", open && "open")} />
     </>
   );
-  const cls = cn("calling", "calling-chip", still && "still", className);
+  const cls = cn("calling", "calling-chip", still && "still", done && "done", className);
   return onToggle ? (
     <button type="button" className={cls} title={title} aria-expanded={!!open} onClick={onToggle}>
       {body}
@@ -100,4 +105,34 @@ export function Calling({
       {body}
     </div>
   );
+}
+
+/** What Chip did, once a memory call is over. */
+const CHIP_DONE: Record<string, string> = {
+  memory_search: "Chip searched the notes",
+  memory_related: "Chip followed a note",
+  memory_write: "Chip kept a note",
+  memory_timeline: "Chip read the project's history",
+  memory_forget: "Chip forgot a note",
+};
+
+/** Words for a finished call to Chip. */
+export function chipDone(tool: string | undefined, failed: boolean): string {
+  if (failed) return "Chip could not answer";
+  const bare = (tool ?? "").split("__").pop() ?? "";
+  return CHIP_DONE[bare] ?? "Chip answered";
+}
+
+/**
+ * Whether a call to Chip still shows as calling: while it runs, and for at
+ * least minMs after it appeared live, so a quick call is seen at all.
+ */
+export function useCallingLinger(running: boolean, appearedLive: boolean, minMs = 1500): boolean {
+  const [linger, setLinger] = useState(appearedLive);
+  useEffect(() => {
+    if (!linger) return;
+    const t = setTimeout(() => setLinger(false), minMs);
+    return () => clearTimeout(t);
+  }, [linger, minMs]);
+  return running || linger;
 }

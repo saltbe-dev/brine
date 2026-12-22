@@ -37,7 +37,7 @@ import { AutopilotSummary, PlanPanel, StopAutopilot } from "../components/autopi
 import { CopyLabel, copyTitle } from "../components/copy";
 import { Icon } from "../components/icons";
 import { useChipActive } from "../components/chip";
-import { Calling, callsChip } from "../components/mascot";
+import { Calling, callsChip, chipDone, useCallingLinger } from "../components/mascot";
 import { useCopy } from "../lib/use-copy";
 import { BetaTag, LocalModelPicker } from "../components/local-ai";
 import { MenuButton } from "../components/menu";
@@ -623,7 +623,7 @@ export function BrineReply({
         {movedTo ? <p className="label">Continued with {CLI_NAME[movedTo]}</p> : null}
         {m.parts.map((p, i) =>
           p.type === "tool" ? (
-            <ToolCard key={p.id || i} p={p} chipOn={chipOn} />
+            <ToolCard key={p.id || i} p={p} chipOn={chipOn} live={live} />
           ) : (
             <Markdown key={i} src={p.text ?? ""} caret={live && i === lastText && !waiting} />
           ),
@@ -698,14 +698,23 @@ function toolSubject(input: string | undefined): string {
   return input.length > 40 ? input.slice(0, 40) + "…" : input;
 }
 
-function ToolCard({ p, chipOn }: { p: ChatPart; chipOn: boolean }) {
+function ToolCard({ p, chipOn, live }: { p: ChatPart; chipOn: boolean; live: boolean }) {
   const [open, setOpen] = useState(false);
   const words = TOOL_WORDS[p.name ?? ""];
-  // Chip's memory tools, while Chip is on: Chip's mascot says it is called.
-  if (p.status === "running" && callsChip(p.name, chipOn))
+  // Chip's memory tools, while Chip is on: Chip's mascot says it is called
+  // (for a moment at least, as calls to Chip are often quicker than a
+  // frame), then rests and says what Chip did.
+  const toChip = callsChip(p.name, chipOn);
+  const calling = useCallingLinger(p.status === "running", live && toChip);
+  if (toChip)
     return (
       <div className="tool-calling">
-        <Calling title={words ? words[0] : p.name} open={open} onToggle={() => setOpen(!open)} />
+        <Calling
+          title={p.name}
+          done={calling ? undefined : chipDone(p.name, p.status === "error")}
+          open={open}
+          onToggle={() => setOpen(!open)}
+        />
         {open ? <ToolBody p={p} /> : null}
       </div>
     );
