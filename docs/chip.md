@@ -45,7 +45,28 @@ reuses them; they can be revoked on Chip's Connect page.
 - **Nothing of Chip in Brine.** Brine sends plain HTTP; the token's signature, the scope, the
   product, the key and its project are checked on Chip's server on every call.
 
-## Settings
+## Brine as the vault
+
+With **Chip** (not Chip Cloud) the account's notes stay on the person's computer, sealed by
+Chip's server. Brine keeps them, so nobody installs `chip-vault`:
+
+- While Chip is active and the account has `chip` without `chip_cloud`, Brine's daemon polls
+  Chip's server (`POST /vault/poll`, a long poll) with its Saltbe access token, renewed as it
+  expires. Chip's server checks the token, the `chip` scope and the product on every poll.
+- Brine stores what Chip hands it in `<data dir>/chip-vault/` (folder 0700, files 0600): a
+  manifest and chunks, sealed with a key only Chip's server holds. Brine never has a key and
+  never opens them; it stores them, gives them back and forgets them when told. Chunk files
+  are named from two numbers only, so no request can name a path.
+- `internal/chipvault` is only that vault side: the store, the long poll and the wire types.
+  Nothing of how Chip works is in Brine. A test fails if Brine imports any of Chip's code, or
+  if the vault imports SQL, SQLite or AES.
+- The card says "Notes kept on this computer, sealed", whether Brine is connected, the last
+  sync and the size on disk: never what the notes say.
+- One computer keeps an account's notes at a time. Another one (another Brine, or a
+  `chip-vault`) takes over: this Brine stops and the card says so. Stop using Chip and use it
+  again to take them back. With Brine as the vault, `chip-vault` is not needed.
+- Turning Chip off, signing out, or losing the product stops the vault; the sealed files stay
+  on disk.
 
 | Variable         | Default                     |                                                                               |
 | ---------------- | --------------------------- | ----------------------------------------------------------------------------- |

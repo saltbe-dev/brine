@@ -282,6 +282,17 @@ export interface ChipStatus {
   url?: string;
   account_page?: string;
   health?: { reachable: boolean; vault: "online" | "offline" | "unknown"; error?: string };
+  /** Set when Brine keeps the account's notes on this computer, sealed. */
+  vault?: ChipVault;
+}
+
+/** Brine as Chip's vault: its state, never what it keeps. */
+export interface ChipVault {
+  state: "connected" | "connecting" | "replaced" | "cloud";
+  last_sync?: string;
+  /** Bytes the sealed notes take on disk. */
+  size: number;
+  error?: string;
 }
 
 export interface SaltbeDevice {

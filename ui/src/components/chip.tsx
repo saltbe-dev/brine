@@ -1,22 +1,56 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, type ChipStatus } from "../lib/api";
+import { api, type ChipStatus, type ChipVault } from "../lib/api";
 import { useFeedEvent } from "../lib/feed";
 import { Icon } from "./icons";
 
 /** What the Chip card says, from the status. */
 export type ChipState =
-  "off" | "sign-in" | "grant" | "no-chip" | "online" | "vault-offline" | "unreachable" | "checking";
+  | "off"
+  | "sign-in"
+  | "grant"
+  | "no-chip"
+  | "online"
+  | "vault-offline"
+  | "vault-connecting"
+  | "replaced"
+  | "unreachable"
+  | "checking";
 
 export function chipState(st: ChipStatus): ChipState {
   if (!st.enabled) return "off";
   if (!st.signed_in) return "sign-in";
   if (!st.scope) return "grant";
   if (!st.has_chip) return "no-chip";
+  if (st.vault?.state === "replaced") return "replaced";
   const h = st.health;
   if (!h) return "checking";
   if (!h.reachable) return "unreachable";
-  if (h.vault === "offline") return "vault-offline";
+  // Brine keeps the notes: offline means Brine is still connecting.
+  if (h.vault === "offline") return st.vault ? "vault-connecting" : "vault-offline";
   return "online";
+}
+
+/** A size on disk, for people. */
+function bytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
+/** What the card says about Brine keeping the notes. */
+function VaultLine({ v }: { v: ChipVault }) {
+  const state: Record<ChipVault["state"], string> = {
+    connected: "Connected to Chip.",
+    connecting: "Connecting to Chip…",
+    replaced: "Another computer took over this account's notes.",
+    cloud: "This account keeps its notes in Chip's cloud.",
+  };
+  return (
+    <p className="sub mt-3 text-[12px]" aria-label="Notes on this computer">
+      Notes kept on this computer, sealed: Brine cannot read them. {state[v.state]} {bytes(v.size)} on disk
+      {v.last_sync ? <> · last sync {new Date(v.last_sync).toLocaleTimeString()}</> : null}
+    </p>
+  );
 }
 
 /** The Chip card: its status, the switch and a link to Chip. */
@@ -42,10 +76,18 @@ export function ChipView({
     online: "On: sessions use Chip's memory.",
     "vault-offline":
       "Your chip-vault is offline: start it on the computer that keeps your notes. Until then sessions have no memory.",
+    "vault-connecting": "On: Brine is connecting to Chip to keep your notes here. Until then sessions have no memory.",
+    replaced:
+      "Another computer took over this account's notes. Stop using Chip and use it again to keep them here instead.",
     unreachable: "Chip's server cannot be reached right now. Until then sessions have no memory.",
     checking: "On: checking Chip…",
   };
-  const warn = state === "vault-offline" || state === "unreachable" || state === "no-chip";
+  const warn =
+    state === "vault-offline" ||
+    state === "vault-connecting" ||
+    state === "replaced" ||
+    state === "unreachable" ||
+    state === "no-chip";
   return (
     <section className="card p-5" aria-label="Chip">
       <div className="flex flex-wrap items-center gap-3">
@@ -88,6 +130,7 @@ export function ChipView({
           <Icon name="ext" size={14} /> Open Chip
         </a>
       ) : null}
+      {st.enabled && st.vault ? <VaultLine v={st.vault} /> : null}
       {st.enabled ? (
         <p className="sub mt-3 text-[12px]">
           While Chip is on, Brine's own notes stay on this computer, untouched, and new sessions do not use them.

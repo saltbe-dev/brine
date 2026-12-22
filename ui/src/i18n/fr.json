@@ -1515,5 +1515,14 @@
   "Sign in again": "Se reconnecter",
   "Your Saltbe account": "Votre compte Saltbe",
   "Open Chip": "Ouvrir Chip",
-  "While Chip is on, Brine's own notes stay on this computer, untouched, and new sessions do not use them.": "Tant que Chip est activé, les notes de Brine restent sur cet ordinateur, intactes, et les nouvelles sessions ne les utilisent pas."
+  "While Chip is on, Brine's own notes stay on this computer, untouched, and new sessions do not use them.": "Tant que Chip est activé, les notes de Brine restent sur cet ordinateur, intactes, et les nouvelles sessions ne les utilisent pas.",
+  "Connected to Chip.": "Connecté à Chip.",
+  "Connecting to Chip…": "Connexion à Chip…",
+  "Another computer took over this account's notes.": "Un autre ordinateur a repris les notes de ce compte.",
+  "This account keeps its notes in Chip's cloud.": "Ce compte garde ses notes dans le cloud de Chip.",
+  "Notes on this computer": "Notes sur cet ordinateur",
+  "Notes kept on this computer, sealed: Brine cannot read them. {0} {1} on disk": "Notes gardées sur cet ordinateur, scellées : Brine ne peut pas les lire. {0} {1} sur le disque",
+  "· last sync": "· dernière synchronisation",
+  "On: Brine is connecting to Chip to keep your notes here. Until then sessions have no memory.": "Activé : Brine se connecte à Chip pour garder vos notes ici. D'ici là, les sessions n'ont pas de mémoire.",
+  "Another computer took over this account's notes. Stop using Chip and use it again to keep them here instead.": "Un autre ordinateur a repris les notes de ce compte. Arrêtez d'utiliser Chip puis réactivez-le pour les garder ici."
 }

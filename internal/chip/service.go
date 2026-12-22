@@ -4,9 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
+	"github.com/LucasUltremare/brine/internal/chipvault"
 	"github.com/LucasUltremare/brine/internal/saltbe"
 )
 
@@ -49,6 +54,11 @@ type Service struct {
 		Info(msg string, args ...any)
 		Warn(msg string, args ...any)
 	}
+	// VaultDir is where Brine keeps the account's notes, sealed, when it
+	// is the vault ("" : never). See VaultWanted.
+	VaultDir string
+	// VaultClient is the vault's HTTP client (nil: chipvault's own). Tests.
+	VaultClient *http.Client
 
 	once   sync.Once
 	client *Client
@@ -58,6 +68,13 @@ type Service struct {
 	healthAt    time.Time
 	refreshedAt time.Time
 	now         func() time.Time // tests
+
+	vmu     sync.Mutex
+	vrun    *chipvault.Runner
+	vcancel context.CancelFunc
+	vdone   chan struct{}
+	vstop   string // "replaced" or "cloud": why the vault stopped
+	wake    chan struct{}
 }
 
 func (s *Service) clock() time.Time {
@@ -96,6 +113,12 @@ func (s *Service) SetWanted(ctx context.Context, on bool) error {
 	s.mu.Lock()
 	s.healthAt = time.Time{}
 	s.mu.Unlock()
+	// Turning Chip off and on is how the notes come back here after
+	// another computer took them over.
+	s.vmu.Lock()
+	s.vstop = ""
+	s.vmu.Unlock()
+	s.Wake()
 	return nil
 }
 
@@ -131,6 +154,20 @@ type Status struct {
 	URL         string  `json:"url,omitempty"`
 	AccountPage string  `json:"account_page,omitempty"`
 	Health      *Health `json:"health,omitempty"`
+	// Vault is set when Brine keeps the account's notes on this computer.
+	Vault *VaultStatus `json:"vault,omitempty"`
+}
+
+// VaultStatus is Brine as the vault: its state, never what it keeps.
+type VaultStatus struct {
+	// State is "connected", "connecting", "replaced" (another computer
+	// took the notes over) or "cloud" (the account keeps them in Chip's
+	// cloud).
+	State    string    `json:"state"`
+	LastSync time.Time `json:"last_sync,omitzero"`
+	// Size is what the sealed notes take on disk, in bytes.
+	Size  int64  `json:"size"`
+	Error string `json:"error,omitempty"`
 }
 
 // Status reads the account's products again now and then, and, while Chip
@@ -169,6 +206,7 @@ func (s *Service) Status(ctx context.Context) Status {
 		h := s.check(ctx)
 		st.Health = &h
 	}
+	st.Vault = s.vaultStatus(ctx)
 	return st
 }
 
@@ -225,4 +263,154 @@ func (s *Service) Raw(ctx context.Context, method, path string, body any) (strin
 	out, err := s.Client().Raw(ctx, method, path, body)
 	s.Note(err)
 	return out, err
+}
+
+// VaultWanted reports whether Brine keeps the account's notes: Chip is
+// active, and the account has Chip without Chip Cloud (whose notes are in
+// Chip's cloud).
+func (s *Service) VaultWanted(ctx context.Context) bool {
+	if s == nil || s.VaultDir == "" || !s.Active(ctx) {
+		return false
+	}
+	p, _ := s.Account.Profile(ctx)
+	return slices.Contains(p.Products, "chip") && !slices.Contains(p.Products, "chip_cloud")
+}
+
+// Wake makes RunVault look again now (Chip turned on or off, a new sign-in).
+func (s *Service) Wake() {
+	if s == nil {
+		return
+	}
+	s.vmu.Lock()
+	w := s.wake
+	s.vmu.Unlock()
+	if w != nil {
+		select {
+		case w <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// RunVault keeps Brine as the vault while VaultWanted, looking again every
+// interval and on Wake, until ctx ends. Brine only stores and returns the
+// sealed blobs Chip's server hands it (internal/chipvault).
+func (s *Service) RunVault(ctx context.Context, every time.Duration) {
+	s.vmu.Lock()
+	s.wake = make(chan struct{}, 1)
+	w := s.wake
+	s.vmu.Unlock()
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		s.syncVault(ctx)
+		select {
+		case <-ctx.Done():
+			s.stopVault()
+			return
+		case <-t.C:
+		case <-w:
+		}
+	}
+}
+
+func (s *Service) syncVault(ctx context.Context) {
+	want := s.VaultWanted(ctx)
+	s.vmu.Lock()
+	running, stopped := s.vrun != nil, s.vstop != ""
+	s.vmu.Unlock()
+	switch {
+	case want && !running && !stopped:
+		if err := s.startVault(ctx); err != nil && s.Log != nil {
+			s.Log.Warn("chip: cannot keep the notes on this computer", "err", err)
+		}
+	case !want && running:
+		s.stopVault()
+	}
+}
+
+func (s *Service) startVault(ctx context.Context) error {
+	store, err := chipvault.OpenStore(s.VaultDir)
+	if err != nil {
+		return err
+	}
+	id, err := chipvault.LoadID(filepath.Join(s.VaultDir, "id"))
+	if err != nil {
+		return err
+	}
+	r := &chipvault.Runner{Server: s.Server, Store: store, VaultID: id, Token: s.Account.AccessToken, Client: s.VaultClient}
+	vctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	s.vmu.Lock()
+	s.vrun, s.vcancel, s.vdone = r, cancel, done
+	s.vmu.Unlock()
+	if s.Log != nil {
+		s.Log.Info("chip: keeping the account's notes on this computer, sealed")
+	}
+	go func() {
+		defer close(done)
+		err := r.Run(vctx)
+		s.vmu.Lock()
+		if s.vrun == r {
+			s.vrun, s.vcancel = nil, nil
+			switch {
+			case errors.Is(err, chipvault.ErrReplaced):
+				s.vstop = "replaced"
+			case errors.Is(err, chipvault.ErrCloud):
+				s.vstop = "cloud"
+			}
+		}
+		s.vmu.Unlock()
+		if s.Log != nil && err != nil && !errors.Is(err, context.Canceled) {
+			s.Log.Warn("chip: the vault stopped", "err", err)
+		}
+		cancel()
+	}()
+	return nil
+}
+
+func (s *Service) stopVault() {
+	s.vmu.Lock()
+	cancel, done := s.vcancel, s.vdone
+	s.vrun, s.vcancel = nil, nil
+	s.vmu.Unlock()
+	if cancel != nil {
+		cancel()
+		<-done
+	}
+}
+
+func (s *Service) vaultStatus(ctx context.Context) *VaultStatus {
+	if !s.VaultWanted(ctx) {
+		return nil
+	}
+	s.vmu.Lock()
+	r, stop := s.vrun, s.vstop
+	s.vmu.Unlock()
+	v := &VaultStatus{State: "connecting", Size: dirSize(s.VaultDir)}
+	switch {
+	case stop != "":
+		v.State = stop
+	case r != nil:
+		st := r.State()
+		v.LastSync, v.Error = st.LastSync, st.Error
+		if st.Connected {
+			v.State = "connected"
+		}
+	}
+	return v
+}
+
+// dirSize is what the files under dir take, in bytes.
+func dirSize(dir string) int64 {
+	var n int64
+	_ = filepath.WalkDir(dir, func(_ string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			if fi, err := d.Info(); err == nil {
+				n += fi.Size()
+			}
+		}
+		return nil
+	})
+	return n
 }

@@ -32,6 +32,12 @@ describe("chipState", () => {
     expect(chipState({ ...base, health: { reachable: true, vault: "offline" } })).toBe("vault-offline");
     expect(chipState(base)).toBe("online");
   });
+  it("knows when Brine keeps the notes", () => {
+    const here = { ...base, vault: { state: "connecting" as const, size: 0 } };
+    expect(chipState({ ...here, health: { reachable: true, vault: "offline" } })).toBe("vault-connecting");
+    expect(chipState({ ...here, vault: { state: "replaced", size: 10 } })).toBe("replaced");
+    expect(chipState({ ...here, vault: { state: "connected", size: 10 } })).toBe("online");
+  });
 });
 
 describe("ChipView", () => {
@@ -49,6 +55,28 @@ describe("ChipView", () => {
   });
   it("says when the vault is offline", () => {
     expect(view({ ...base, health: { reachable: true, vault: "offline" } })).toContain("chip-vault is offline");
+  });
+  it("says the notes are kept here, sealed, with no content", () => {
+    const html = view({ ...base, vault: { state: "connected", size: 2048, last_sync: "2026-12-22T15:00:00Z" } });
+    expect(html).toContain("Notes kept on this computer, sealed");
+    expect(html).toContain("Connected to Chip.");
+    expect(html).toContain("2 KB on disk");
+    expect(html).toContain("last sync");
+    expect(view(base)).not.toContain("Notes kept on this computer");
+  });
+  it("says when another computer took the notes over", () => {
+    const html = view({ ...base, vault: { state: "replaced", size: 0 } });
+    expect(html).toContain("Another computer took over this account&#x27;s notes. Stop using Chip");
+    expect(html).not.toContain("chip-vault is offline");
+  });
+  it("does not blame chip-vault while Brine is connecting", () => {
+    const html = view({
+      ...base,
+      health: { reachable: true, vault: "offline" },
+      vault: { state: "connecting", size: 0 },
+    });
+    expect(html).toContain("Brine is connecting to Chip");
+    expect(html).not.toContain("chip-vault is offline");
   });
   it("points to the Saltbe account when it has no Chip", () => {
     const html = view({ ...base, has_chip: false, active: false, products: [] });

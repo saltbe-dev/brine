@@ -82,6 +82,7 @@ func (s *Server) saltbeSignIn(w http.ResponseWriter, r *http.Request) {
 		}
 		if s.Hub != nil {
 			s.Hub.Publish("saltbe.changed", map[string]any{"signed_in": err == nil})
+			s.Chip.Wake() // the vault follows the sign-in
 		}
 	}
 	if req.Device || !IdentityFrom(r.Context()).Owner {
@@ -92,6 +93,7 @@ func (s *Server) saltbeSignIn(w http.ResponseWriter, r *http.Request) {
 		}
 		if s.Hub != nil {
 			s.Hub.Publish("saltbe.changed", map[string]any{"signed_in": false})
+			s.Chip.Wake() // the vault follows the sign-in
 		}
 		writeJSON(w, 200, map[string]any{"device": d})
 		return
@@ -125,6 +127,7 @@ func (s *Server) saltbeSignOut(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.Hub != nil {
 		s.Hub.Publish("saltbe.changed", map[string]any{"signed_in": false})
+		s.Chip.Wake() // the vault follows the sign-in
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

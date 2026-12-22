@@ -5,6 +5,9 @@ version is listed as unreleased.
 
 ## Unreleased
 
+- **Brine keeps Chip's notes.** With Chip (not Chip Cloud), Brine is the vault: it keeps
+  the account's notes on this computer, sealed by Chip's server, so `chip-vault` is not
+  needed. Brine never has the key and cannot read them. See [docs/chip.md](docs/chip.md).
 - **Chip** (optional). With Chip on the Saltbe account, Settings → Saltbe account → **Use
   Chip** makes Chip, Saltbe's memory for agents, the memory of new sessions instead of
   Brine's own: the memory tools keep their names, task notes and the brief come from Chip, and

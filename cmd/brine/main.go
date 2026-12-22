@@ -380,6 +380,10 @@ func up(args []string) error {
 		}
 	}
 	saltbeAccount.WantChip = chipSvc.Wanted
+	// With Chip (not Chip Cloud), Brine keeps the account's notes here,
+	// sealed by Chip's server: nobody installs chip-vault (docs/chip.md).
+	chipSvc.VaultDir = filepath.Join(data, "chip-vault")
+	go chipSvc.RunVault(ctx, 30*time.Second)
 	// Memory (docs/memory-design.md): opened only while memory.enabled is
 	// on; off, nothing is opened or created.
 	mem := &memory.Switch{Settings: st, Path: paths.Memory(data),
