@@ -3,7 +3,7 @@
 Brine's notable changes. Versions are tagged when a release is made; until then the next
 version is listed as unreleased.
 
-## Unreleased
+## 0.11.0 (2026-12-22)
 
 - **30 days to export after Chip ends.** When the Saltbe account loses Chip, Chip lets it
   export its notes for 30 days, and Brine follows: sessions stop using Chip at once, the Chip
