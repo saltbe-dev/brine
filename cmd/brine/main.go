@@ -10,6 +10,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/LucasUltremare/brine/internal/projfiles"
 	"io"
 	"log/slog"
 	"net"
@@ -375,6 +376,22 @@ func up(args []string) error {
 	githubRepos := &orch.GitHubRepos{Backend: be, Image: *image, Instance: session.InstanceID(data),
 		GitHub: accts.GitHubDir, Dir: filepath.Join(data, "repos")}
 	m.SetRemoteFetcher(githubRepos.FetchTracking)
+	// The project's Files screen (internal/projfiles): hand edits to main,
+	// and the .env files Brine keeps out of git, which new sessions get.
+	files := &projfiles.Service{St: st, DataDir: data, Secrets: vlt, Pusher: projfiles.OrchPusher{P: publisher},
+		Fallback: githubRepos.FetchTracking, Publish: func(typ string, d any) { hub.Publish(typ, d) },
+		Identity: func(ctx context.Context, p store.Project) (string, string) {
+			if n, e := gitIdentity(ctx, p.HostPath); n != "" && e != "" {
+				return n, e
+			}
+			for _, a := range accts.GitHubAccounts(ctx) {
+				if a.Login != "" {
+					return a.Login, a.Login + "@users.noreply.github.com"
+				}
+			}
+			return "", ""
+		}}
+	m.SetProjectEnv(files.EnvFiles)
 	// Tasks: queued ones start while sessions are under the cap; running ones
 	// are watched until they come back for review (internal/tasks).
 	scheduler := &tasks.Scheduler{St: st, S: tasks.ManagerSessions{M: m}, Events: hub, Log: log, Audit: gate.Audit,
@@ -527,6 +544,7 @@ func up(args []string) error {
 		Hardware: hw,
 		Memory:   mem,
 		Watch:    repoWatch,
+		Files:    files,
 		LocalAI:  localAI}
 	if mcpURL != "" {
 		// CLIs on other computers: /mcp on the web address, signed in over
@@ -1119,4 +1137,18 @@ func isLoopback(host string) bool {
 func haveSlirp() bool {
 	_, err := exec.LookPath("slirp4netns")
 	return err == nil
+}
+
+// gitIdentity is the name and email git commits with in a project's folder.
+func gitIdentity(ctx context.Context, dir string) (string, string) {
+	get := func(k string) string {
+		cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		out, err := exec.CommandContext(cctx, "git", "-C", dir, "config", "--get", k).Output()
+		if err != nil {
+			return ""
+		}
+		return strings.TrimSpace(string(out))
+	}
+	return get("user.name"), get("user.email")
 }

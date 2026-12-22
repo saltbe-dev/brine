@@ -342,6 +342,10 @@ func viewerMayCall(r *http.Request) bool {
 	// A sign-in terminal would run an account login, and the repository list
 	// uses the GitHub sign-in: not for viewers.
 	// The bridge to Vicent shows a session's code and Vicent's changes.
+	// A project's .env files are secrets: not even their names.
+	if strings.HasPrefix(p, "/api/v1/projects/") && (strings.HasSuffix(p, "/env") || strings.HasSuffix(p, "/env/file")) {
+		return false
+	}
 	return !strings.HasSuffix(p, "/sign-in") && !strings.HasPrefix(p, "/api/v1/mcp/") &&
 		!strings.HasPrefix(p, "/api/v1/github/") && p != "/api/v1/vicent/bridge" && !strings.HasPrefix(p, "/api/v1/vicent/bridge/")
 }

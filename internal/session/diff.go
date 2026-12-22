@@ -97,18 +97,27 @@ func (m *Manager) Diff(ctx context.Context, idOrName string) (Diff, error) {
 // parseDiff reads the script's output. It came from the container, so
 // everything is treated as untrusted text: bounded, and only shown.
 func parseDiff(out, sep string) Diff {
-	d := Diff{Files: []DiffFile{}}
 	parts := strings.SplitN(out, sep, 4)
 	if len(parts) != 4 {
-		return d
+		return Diff{Files: []DiffFile{}}
 	}
-	d.Base = printable(strings.TrimSpace(parts[0]), 64)
-	files := pairLists(parts[1], parts[2])
+	return DiffOf(parts[0], parts[1], parts[2], parts[3])
+}
+
+// DiffOf builds a Diff from git diff's --numstat -z, --name-status -z and
+// --unified=3 outputs against base. The outputs are bounded here as the
+// diff script bounds them.
+func DiffOf(base, numstat, names, patch string) Diff {
+	numstat, names = clipTo(numstat, diffListCap), clipTo(names, diffListCap)
+	patch = clipTo(patch, diffScriptCap)
+	d := Diff{Files: []DiffFile{}}
+	d.Base = printable(strings.TrimSpace(base), 64)
+	files := pairLists(numstat, names)
 	d.Total = len(files)
 	if len(files) > DiffMaxFiles {
 		files, d.Truncated = files[:DiffMaxFiles], true
 	}
-	patches, cut := splitPatch(parts[3], len(parts[3]) >= diffScriptCap)
+	patches, cut := splitPatch(patch, len(patch) >= diffScriptCap)
 	budget := DiffMaxBytes
 	for i := range files {
 		f := &files[i]
@@ -322,6 +331,13 @@ func clip(s string) string {
 	s = strings.ToValidUTF8(s, "�")
 	if utf8.RuneCountInString(s) > diffLineMax {
 		s = string([]rune(s)[:diffLineMax]) + "…"
+	}
+	return s
+}
+
+func clipTo(s string, n int) string {
+	if len(s) > n {
+		return s[:n]
 	}
 	return s
 }

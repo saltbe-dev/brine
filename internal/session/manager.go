@@ -87,6 +87,8 @@ type Manager struct {
 	local LocalConfig
 
 	remote remotes
+
+	projectEnv ProjectEnv
 }
 
 // Credentials supplies account sign-ins to sessions (internal/accounts).
@@ -398,6 +400,7 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (store.Session,
 		return fail("container", err)
 	}
 	tm.ContainerMs = since(t)
+	m.newSessionEnv(ctx, x)
 
 	t = time.Now()
 	if err := m.launch(ctx, x); err != nil {

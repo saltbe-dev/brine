@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/LucasUltremare/brine/internal/projfiles"
 	"log/slog"
 	"net"
 	"net/http"
@@ -75,6 +76,8 @@ type Server struct {
 	Tasks *tasks.Scheduler
 	// Memory is Brine's memory (nil or off: its routes answer 404).
 	Memory *memory.Switch
+	// Files is the project's Files screen (nil: not available).
+	Files *projfiles.Service
 	// Watch follows each project's remote (nil: not available).
 	Watch *watch.Watcher
 	// Hardware describes this computer for local AI (nil: not available).
@@ -134,12 +137,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/sessions/{id}/term", s.terminal)
 	mux.HandleFunc("POST /api/v1/sessions/{id}/files", s.addSessionFile)
 	mux.HandleFunc("GET /api/v1/sessions/{id}/shells", s.listShells)
-	mux.HandleFunc("GET /api/v1/sessions/{id}/work/tree", s.listWork)
-	mux.HandleFunc("GET /api/v1/sessions/{id}/work/file", s.readWork)
-	mux.HandleFunc("PUT /api/v1/sessions/{id}/work/file", s.auditedFunc("edit_file", s.sessionTarget, s.writeWork, "path"))
-	mux.HandleFunc("DELETE /api/v1/sessions/{id}/work/file", s.auditedFunc("delete_file", s.sessionTarget, s.deleteWork, "path"))
-	mux.HandleFunc("POST /api/v1/sessions/{id}/work/dir", s.auditedFunc("make_folder", s.sessionTarget, s.makeWorkDir, "path"))
-	mux.HandleFunc("POST /api/v1/sessions/{id}/work/move", s.auditedFunc("rename_file", s.sessionTarget, s.moveWork, "path", "to"))
 	mux.HandleFunc("GET /api/v1/sessions/{id}/preview", s.getPreview)
 	mux.HandleFunc("POST /api/v1/sessions/{id}/preview", s.openPreview)
 	mux.HandleFunc("POST /api/v1/sessions/{id}/shells", s.openShell)
@@ -200,6 +197,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/sessions/{id}/pr", s.openPR)
 	mux.HandleFunc("GET /api/v1/mcp/token", s.mcpToken)
 	s.memoryRoutes(mux)
+	s.filesRoutes(mux)
 	s.watchRoutes(mux)
 	s.hardwareRoutes(mux)
 	s.localAIRoutes(mux)

@@ -13,9 +13,11 @@ import (
 // than the JSON the other routes take.
 func isUpload(r *http.Request) bool {
 	p := r.URL.Path
-	inSession := strings.HasPrefix(p, "/api/v1/sessions/")
-	return (r.Method == http.MethodPost && (p == "/api/v1/chat/files" || (inSession && strings.HasSuffix(p, "/files")))) ||
-		(r.Method == http.MethodPut && inSession && strings.HasSuffix(p, "/work/file"))
+	return (r.Method == http.MethodPost &&
+		(p == "/api/v1/chat/files" || (strings.HasPrefix(p, "/api/v1/sessions/") && strings.HasSuffix(p, "/files")))) ||
+		// The Files screen saves a file as the body.
+		(r.Method == http.MethodPut && strings.HasPrefix(p, "/api/v1/projects/") &&
+			(strings.HasSuffix(p, "/files/file") || strings.HasSuffix(p, "/env/file")))
 }
 
 // readUpload reads the request's body as one file.
@@ -62,69 +64,4 @@ func (s *Server) addFile(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	writeJSON(w, 201, map[string]any{"path": p, "size": len(data)})
-}
-
-// The Files tab (session/workfiles.go). The path is in the query, so the
-// audit log records it.
-
-func (s *Server) listWork(w http.ResponseWriter, r *http.Request) {
-	l, more, err := s.M.ListWork(r.Context(), r.PathValue("id"), r.URL.Query().Get("path"))
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	writeJSON(w, 200, map[string]any{"entries": l, "truncated": more})
-}
-
-func (s *Server) readWork(w http.ResponseWriter, r *http.Request) {
-	p := r.URL.Query().Get("path")
-	// A view-only device sees the code, never a .env's secrets.
-	if session.IsEnvFile(p) && IdentityFrom(r.Context()).ReadOnly {
-		writeJSON(w, 403, map[string]string{"error": "this device can only view: .env files stay closed"})
-		return
-	}
-	f, err := s.M.ReadWork(r.Context(), r.PathValue("id"), p)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	writeJSON(w, 200, f)
-}
-
-// writeWork: PUT …/work/file?path=…&version=… with the content as the body.
-// No version: a new file; version=any overwrites.
-func (s *Server) writeWork(w http.ResponseWriter, r *http.Request) {
-	data, err := readUpload(r)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	q := r.URL.Query()
-	v, committable, err := s.M.WriteWork(r.Context(), r.PathValue("id"), q.Get("path"), q.Get("version"), data)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	writeJSON(w, 200, map[string]any{"version": v, "committable": committable})
-}
-
-func (s *Server) makeWorkDir(w http.ResponseWriter, r *http.Request) {
-	s.workDone(w, s.M.MakeWorkDir(r.Context(), r.PathValue("id"), r.URL.Query().Get("path")))
-}
-
-func (s *Server) moveWork(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	s.workDone(w, s.M.MoveWork(r.Context(), r.PathValue("id"), q.Get("path"), q.Get("to")))
-}
-
-func (s *Server) deleteWork(w http.ResponseWriter, r *http.Request) {
-	s.workDone(w, s.M.DeleteWork(r.Context(), r.PathValue("id"), r.URL.Query().Get("path")))
-}
-
-func (s *Server) workDone(w http.ResponseWriter, err error) {
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
 }
