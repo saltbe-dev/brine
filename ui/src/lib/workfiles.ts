@@ -1,6 +1,8 @@
-// The Files tab: a session's clone, read and edited by hand. The daemon does
-// the work in the session's container (internal/session/workfiles.go).
+// The project's Files screen: hand edits to the project's main, as a draft
+// that is reviewed and sent, and the .env files Brine keeps out of git
+// (internal/projfiles, docs/files-tab.md).
 import { ApiError } from "./api";
+import type { Diff } from "./tasks";
 
 /** Must match session.MaxEdit. */
 export const MAX_EDIT = 1 << 20;
@@ -19,47 +21,116 @@ export interface WorkFile {
   too_large?: boolean;
   content: string;
   version: string;
-  /** A .env git does not ignore: saving it would let it be committed. */
-  committable?: boolean;
+  /** Main's and the draft's changes are both in it, with markers. */
+  conflict?: boolean;
+  /** A .env file Brine keeps for the project. */
+  outside_git?: boolean;
 }
 
-const base = (s: string) => `/api/v1/sessions/${encodeURIComponent(s)}/work`;
+export type ChangeStatus = "added" | "modified" | "deleted" | "conflict";
+
+export interface Change {
+  path: string;
+  status: ChangeStatus;
+}
+
+export interface Sent {
+  commit: string;
+  to: string;
+  branch?: string;
+  pr?: string;
+  at: string;
+  title: string;
+  by?: string;
+  result?: string;
+}
+
+/** The working copy against main. */
+export interface FilesState {
+  project: string;
+  default: string;
+  base: string;
+  main: string;
+  /** Commits main has that the draft is not on. */
+  behind: number;
+  changes: Change[];
+  fetch_error?: string;
+  sent?: Sent;
+}
+
+export interface EnvFile {
+  path: string;
+  size: number;
+  vars: number;
+}
+
 const q = (o: Record<string, string>) => new URLSearchParams(o).toString();
 
-async function send<T>(method: string, url: string, body?: string): Promise<T> {
+async function send<T>(method: string, url: string, body?: string, json = false): Promise<T> {
   let res: Response;
   try {
     res = await fetch(url, {
       method,
       credentials: "same-origin",
-      headers: body === undefined ? undefined : { "Content-Type": "application/octet-stream" },
+      headers:
+        body === undefined ? undefined : { "Content-Type": json ? "application/json" : "application/octet-stream" },
       body,
-      signal: AbortSignal.timeout(60_000),
+      signal: AbortSignal.timeout(5 * 60_000),
     });
   } catch {
     throw new ApiError("Can't reach Brine. Check that it is running and this device is still connected.", 0);
   }
   if (res.status === 204) return undefined as T;
   const j = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) throw new ApiError(j.error ?? `HTTP ${res.status}`, res.status);
+  if (!res.ok) throw new ApiError(j.error ?? `HTTP ${res.status}`, res.status, j);
   return j;
 }
 
-export const workApi = {
-  tree: (s: string, path: string) =>
-    send<{ entries: WorkEntry[]; truncated: boolean }>("GET", `${base(s)}/tree?${q({ path })}`),
-  read: (s: string, path: string) => send<WorkFile>("GET", `${base(s)}/file?${q({ path })}`),
-  /** version: the one replaced; undefined for a new file; "any" overwrites. */
-  save: (s: string, path: string, content: string, version?: string) =>
-    send<{ version: string; committable: boolean }>(
-      "PUT",
-      `${base(s)}/file?${q(version ? { path, version } : { path })}`,
-      content,
-    ),
-  mkdir: (s: string, path: string) => send<void>("POST", `${base(s)}/dir?${q({ path })}`),
-  move: (s: string, path: string, to: string) => send<void>("POST", `${base(s)}/move?${q({ path, to })}`),
-  remove: (s: string, path: string) => send<void>("DELETE", `${base(s)}/file?${q({ path })}`),
+/** Where a file lives: the git working copy, or Brine's .env store. */
+export type Place = "git" | "env";
+
+/** The Files screen's calls for one project. */
+export function filesApi(project: string) {
+  const p = `/api/v1/projects/${encodeURIComponent(project)}`;
+  const at = (place: Place) => (place === "env" ? `${p}/env` : `${p}/files`);
+  return {
+    open: (fetchRemote = true) => send<FilesState>("GET", `${p}/files${fetchRemote ? "" : "?fetch=0"}`),
+    tree: (path: string) => send<{ entries: WorkEntry[]; truncated: boolean }>("GET", `${p}/files/tree?${q({ path })}`),
+    read: (place: Place, path: string) => send<WorkFile>("GET", `${at(place)}/file?${q({ path })}`),
+    /** version: the one replaced; undefined for a new file; "any" overwrites. */
+    save: (place: Place, path: string, content: string, version?: string) =>
+      send<{ version: string }>("PUT", `${at(place)}/file?${q(version ? { path, version } : { path })}`, content),
+    remove: (place: Place, path: string) => send<void>("DELETE", `${at(place)}/file?${q({ path })}`),
+    mkdir: (path: string) => send<void>("POST", `${p}/files/dir?${q({ path })}`),
+    move: (path: string, to: string) => send<void>("POST", `${p}/files/move?${q({ path, to })}`),
+    discard: (path = "") => send<FilesState>("POST", `${p}/files/discard?${q({ path })}`),
+    bringIn: () => send<FilesState>("POST", `${p}/files/bring-in`),
+    resolve: (path: string, side: "mine" | "main") =>
+      send<FilesState>("POST", `${p}/files/resolve?${q({ path, side })}`),
+    diff: () => send<Diff>("GET", `${p}/files/diff`),
+    send: (message: string, asBranch = false) =>
+      send<Sent>("POST", `${p}/files/send`, JSON.stringify({ message, as_branch: asBranch }), true),
+    env: () => send<{ files: EnvFile[] }>("GET", `${p}/env`),
+    applyEnv: () =>
+      send<{ files: number; sessions: { session: string; failed?: Record<string, string>; error?: string }[] }>(
+        "POST",
+        `${p}/env/apply`,
+      ),
+  };
+}
+export type FilesApi = ReturnType<typeof filesApi>;
+
+/** What main got through Files since a session started. */
+export const mainNews = {
+  get: (s: string) => send<{ news: Sent | null }>("GET", `/api/v1/sessions/${encodeURIComponent(s)}/main-news`),
+  bring: (s: string) => send<{ ref: string }>("POST", `/api/v1/sessions/${encodeURIComponent(s)}/main-news/bring`),
+  dismiss: (s: string) => send<void>("POST", `/api/v1/sessions/${encodeURIComponent(s)}/main-news/dismiss`),
 };
+
+/** The 409's code: main moved on, or the default branch is protected. */
+export function errorCode(e: unknown): string | undefined {
+  return e instanceof ApiError ? (e.body as { code?: string } | undefined)?.code : undefined;
+}
 
 export const isConflict = (e: unknown) => e instanceof ApiError && e.status === 409;
 
@@ -229,18 +300,20 @@ export function envValues(text: string): EnvValue[] {
 /** The file open in the editor, and what is on disk if that moved on. */
 export interface Open {
   path: string;
+  place: Place;
+  /** It has conflict markers to solve. */
+  conflicted: boolean;
   /** The content as last read or saved. */
   saved: string;
   version: string;
   text: string;
-  committable: boolean;
   /** The file changed on disk while there were unsaved edits. */
   conflict?: { version: string; text: string } | "gone";
 }
 
 export type OpenAction =
   | { t: "edit"; text: string }
-  | { t: "saved"; text: string; version: string; committable: boolean }
+  | { t: "saved"; text: string; version: string }
   /** What a later read found on disk (null: the file is gone). */
   | { t: "disk"; file: WorkFile | null }
   /** Drop the edits and take what is on disk. */
@@ -249,7 +322,14 @@ export type OpenAction =
 export const isDirty = (o: Open) => o.text !== o.saved;
 
 export function opened(f: WorkFile): Open {
-  return { path: f.path, saved: f.content, text: f.content, version: f.version, committable: !!f.committable };
+  return {
+    path: f.path,
+    place: f.outside_git ? "env" : "git",
+    conflicted: !!f.conflict,
+    saved: f.content,
+    text: f.content,
+    version: f.version,
+  };
 }
 
 export function openReducer(o: Open, a: OpenAction): Open {
@@ -257,7 +337,13 @@ export function openReducer(o: Open, a: OpenAction): Open {
     case "edit":
       return { ...o, text: a.text };
     case "saved":
-      return { ...o, saved: a.text, version: a.version, committable: a.committable, conflict: undefined };
+      return {
+        ...o,
+        saved: a.text,
+        version: a.version,
+        conflict: undefined,
+        conflicted: o.conflicted && hasMarkers(a.text),
+      };
     case "disk": {
       const f = a.file;
       if (!f) return isDirty(o) ? { ...o, conflict: "gone" } : o;
@@ -271,6 +357,16 @@ export function openReducer(o: Open, a: OpenAction): Open {
         ? { ...o, saved: o.conflict.text, text: o.conflict.text, version: o.conflict.version, conflict: undefined }
         : o;
   }
+}
+
+/** Whether text still has git's conflict markers. */
+export function hasMarkers(text: string): boolean {
+  return /^(<<<<<<<|>>>>>>>)( |$)/m.test(text);
+}
+
+/** "3 changes not sent", for the draft bar. */
+export function draftLabel(n: number): string {
+  return n === 1 ? "1 change not sent" : `${n} changes not sent`;
 }
 
 export function formatSize(n: number): string {

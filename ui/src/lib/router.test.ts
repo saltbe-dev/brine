@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.stubGlobal("window", { addEventListener: () => {} });
-const { match, viewPath } = await import("./router");
+const { filesPath, match, viewPath } = await import("./router");
 
 describe("match", () => {
   it("routes", () => {
@@ -37,5 +37,13 @@ describe("match", () => {
       const r = match(p);
       expect(r.name === "sessions" && viewPath(r.view)).toBe(p);
     }
+  });
+});
+
+describe("the project's Files screen", () => {
+  it("has a route of its own under the project", () => {
+    expect(match("/p/my%20app/files")).toEqual({ name: "files", project: "my app" });
+    expect(match("/p/my%20app")).toEqual({ name: "sessions", view: { kind: "project", name: "my app" } });
+    expect(filesPath("my app")).toBe("/p/my%20app/files");
   });
 });

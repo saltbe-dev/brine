@@ -73,6 +73,7 @@ function settingsTab(b: string | undefined): SettingsTab {
 export type Route =
   | { name: "sessions"; view: View }
   | { name: "terminal"; session: string }
+  | { name: "files"; project: string }
   | { name: "brine"; tab: "chat" | "shell"; thread: string | null }
   | { name: "trash" }
   | { name: "tasks" }
@@ -116,6 +117,7 @@ export function match(path: string): Route {
       if (b) return { name: "sessions", view: { kind: "folder", id: b } };
       break;
     case "p":
+      if (b && seg[2] === "files") return { name: "files", project: b };
       if (b) return { name: "sessions", view: { kind: "project", name: b } };
       break;
     case "s":
@@ -145,3 +147,6 @@ export function viewPath(v: View): string {
       return `/p/${encodeURIComponent(v.name)}`;
   }
 }
+
+/** The project's Files screen. */
+export const filesPath = (project: string) => `/p/${encodeURIComponent(project)}/files`;

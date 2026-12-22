@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { api, ApiError, setUnauthorizedHandler } from "./lib/api";
 import { feed } from "./lib/feed";
 import { match, usePath } from "./lib/router";
+import { ProjectFilesPage } from "./pages/project-files";
 import { AuthPage, PairPage, Splash } from "./pages/sign-in";
 import { ConnectPage } from "./pages/connect";
 import { SessionsPage } from "./pages/sessions";
@@ -94,6 +95,8 @@ export function App() {
         <TerminalPage name={route.session} onError={onError} />
       </Suspense>
     );
+  else if (route.name === "files")
+    page = <ProjectFilesPage key={route.project} route={route} project={route.project} onError={onError} />;
   else if (route.name === "brine") page = <BrinePage route={route} onError={onError} />;
   else if (route.name === "trash") page = <TrashPage route={route} onError={onError} />;
   else if (route.name === "tasks") page = <TasksPage route={route} onError={onError} />;

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { t } from "../lib/i18n";
 import { api, type Usage } from "../lib/api";
 import { useFeed } from "../lib/feed";
-import { navigate, type Route, type View } from "../lib/router";
+import { filesPath, navigate, type Route, type View } from "../lib/router";
 import {
   activityText,
   AGENT_PROJECT,
@@ -206,6 +206,20 @@ export function SessionsPage({ route, view, onError }: { route: Route; view: Vie
           {viewed && viewed.name !== AGENT_PROJECT ? (
             <div className="mb-3">
               <ProjectUpdate key={viewed.id} project={viewed} />
+              <button
+                type="button"
+                className="card mt-2 flex w-full items-center gap-3 p-3.5 text-left"
+                onClick={() => navigate(filesPath(viewed.name))}
+              >
+                <Icon name="file" size={16} className="text-[var(--t3)]" />
+                <span className="min-w-0 flex-1">
+                  <span className="h3 block text-[13.5px]">Files</span>
+                  <span className="sub mt-0.5 block">
+                    Edit the project&rsquo;s main by hand, and its .env files, which stay out of git.
+                  </span>
+                </span>
+                <Icon name="chevron" size={14} className="text-[var(--t4)]" />
+              </button>
             </div>
           ) : null}
           <div

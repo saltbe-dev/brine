@@ -20,12 +20,7 @@ export function tabAfterClose(shells: string[], closed: string): string {
 /** The tab with the session's web server (components/preview.tsx). */
 export const PREVIEW_TAB = "preview";
 
-/** The tab with the session's files and an editor (components/files.tsx). */
-export const FILES_TAB = "files";
-
 /** Keeps the active tab if it still exists; otherwise falls back to the CLI. */
 export function resolveTab(shells: string[], active: string): string {
-  return active === MAIN_TAB || active === PREVIEW_TAB || active === FILES_TAB || shells.includes(active)
-    ? active
-    : MAIN_TAB;
+  return active === MAIN_TAB || active === PREVIEW_TAB || shells.includes(active) ? active : MAIN_TAB;
 }

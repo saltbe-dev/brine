@@ -1,13 +1,27 @@
 import { cn } from "../brand";
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import type { EditorView } from "@codemirror/view";
 import type * as CodeEditorModule from "./code-editor";
 import { ApiError } from "../lib/api";
+import { useFeedEvent } from "../lib/feed";
 import { useReadOnly } from "../lib/me";
 import { setLeaveGuard } from "../lib/router";
-import type { Session } from "../lib/sessions";
+import { ago, type Project } from "../lib/sessions";
+import type { Diff } from "../lib/tasks";
 import {
   baseName,
+  draftLabel,
+  errorCode,
+  filesApi,
   formatSize,
   isConflict,
   isDirty,
@@ -21,18 +35,23 @@ import {
   openReducer,
   parentOf,
   sortEntries,
-  workApi,
+  type ChangeStatus,
+  type EnvFile,
+  type FilesApi,
+  type FilesState,
   type Open,
   type OpenAction,
+  type Place,
   type WorkEntry,
 } from "../lib/workfiles";
 import { ConfirmSheet } from "./dialogs";
 import { Icon } from "./icons";
 import { MenuButton, type MenuItem } from "./menu";
 import { Field, Sheet } from "./sheet";
+import { DiffFileView } from "./task-parts";
 
-/** How often an open file is compared with the disk while the tab shows. */
-const DISK_MS = 10_000;
+/** How often an open file is compared with the disk. */
+const DISK_MS = 15_000;
 /** How long "Saved" stays. */
 const SAVED_MS = 2_000;
 
@@ -42,80 +61,126 @@ const saveKey =
     ? "⌘S"
     : "Ctrl+S";
 
+const MARK: Record<ChangeStatus, { letter: string; color: string; label: string }> = {
+  added: { letter: "A", color: "var(--green)", label: "new" },
+  modified: { letter: "M", color: "var(--wait)", label: "changed" },
+  deleted: { letter: "D", color: "var(--danger)", label: "deleted" },
+  conflict: { letter: "!", color: "var(--danger)", label: "conflict" },
+};
+
 interface Dir {
   entries?: WorkEntry[];
   truncated?: boolean;
-  loading?: boolean;
   error?: string;
 }
 
-/** What the right side shows. */
 type Shown =
   | { kind: "none" }
-  | { kind: "loading"; path: string }
+  | { kind: "loading"; path: string; place: Place }
   | { kind: "text"; open: Open }
   | { kind: "blocked"; path: string; size: number; why: "binary" | "large" }
   | { kind: "error"; path: string; message: string };
 
 type Dialog =
   | { kind: "new"; folder: boolean; dir: string }
+  | { kind: "new-env" }
   | { kind: "rename"; path: string; dir: boolean }
-  | { kind: "delete"; path: string; dir: boolean }
+  | { kind: "delete"; path: string; dir: boolean; place: Place }
   | { kind: "leave"; then: () => void }
-  | { kind: "env"; path: string };
+  | { kind: "discard-all" }
+  | { kind: "review" }
+  | { kind: "apply-env" };
 
 const shownPath = (s: Shown) => (s.kind === "none" ? "" : s.kind === "text" ? s.open.path : s.path);
 const inside = (p: string, dir: string) => p === dir || p.startsWith(dir + "/");
 
-/** The Files tab: the session's clone as a tree, and an editor. */
-export function FilesPane({
-  session,
-  active,
-  onError,
-  onDirty,
-}: {
-  session: Session;
-  /** The tab shows (the pane stays mounted behind the others, edits and all). */
-  active: boolean;
-  onError: (m: string) => void;
-  onDirty: (dirty: boolean) => void;
-}) {
-  const sid = session.id;
+/**
+ * The project's Files screen: main as a tree and an editor. Edits make a
+ * draft that stays until it is reviewed and sent; .env files are kept by
+ * Brine, outside git.
+ */
+export function ProjectFiles({ project, onError }: { project: Project; onError: (m: string) => void }) {
+  const api = useMemo(() => filesApi(project.id), [project.id]);
   const readOnly = useReadOnly();
+  const [state, setState] = useState<FilesState | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [envs, setEnvs] = useState<EnvFile[]>([]);
   const [dirs, setDirs] = useState<Record<string, Dir>>({});
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set([""]));
   const [shown, setShown] = useState<Shown>({ kind: "none" });
-  /** The folder new files go in: the one last opened, or the open file's. */
   const [here, setHere] = useState("");
-  /** Phones show either the list or the editor. */
   const [phoneEditor, setPhoneEditor] = useState(false);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [saving, setSaving] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [savedAt, setSavedAt] = useState(0);
-  /** A committable .env the person already chose to save as it is. */
-  const envOk = useRef(new Set<string>());
   const view = useRef<EditorView | null>(null);
 
   const open = shown.kind === "text" ? shown.open : null;
   const dirty = !!open && isDirty(open);
   const path = shownPath(shown);
+  const changes = useMemo(() => new Map((state?.changes ?? []).map((c) => [c.path, c.status])), [state]);
+  const conflicts = state?.changes.filter((c) => c.status === "conflict").length ?? 0;
 
   const act = useCallback((a: OpenAction) => {
     setShown((s) => (s.kind === "text" ? { kind: "text", open: openReducer(s.open, a) } : s));
   }, []);
 
-  // ---- the tree
   const load = useCallback(
     (dir: string) => {
-      setDirs((d) => ({ ...d, [dir]: { ...d[dir], loading: true, error: undefined } }));
-      workApi
-        .tree(sid, dir)
+      api
+        .tree(dir)
         .then((r) => setDirs((d) => ({ ...d, [dir]: { entries: sortEntries(r.entries), truncated: r.truncated } })))
-        .catch((e: Error) => setDirs((d) => ({ ...d, [dir]: { ...d[dir], loading: false, error: e.message } })));
+        .catch((e: Error) => setDirs((d) => ({ ...d, [dir]: { ...d[dir], error: e.message } })));
     },
-    [sid],
+    [api],
   );
-  useEffect(() => load(""), [load]);
+  const loadEnvs = useCallback(() => {
+    if (!readOnly)
+      api
+        .env()
+        .then((r) => setEnvs(r.files))
+        .catch(() => {});
+  }, [api, readOnly]);
+  /** The draft's state; fetchRemote reads main again (slower). */
+  const status = useCallback(
+    (fetchRemote = false) =>
+      api
+        .open(fetchRemote)
+        .then((s) => {
+          setState(s);
+          setFailed(null);
+          return s;
+        })
+        .catch((e: Error) => {
+          setFailed(e.message);
+          return null;
+        }),
+    [api],
+  );
+  const reloadTree = useCallback(() => {
+    setDirs((d) => {
+      for (const k of Object.keys(d)) load(k);
+      return d;
+    });
+  }, [load]);
+
+  useEffect(() => {
+    void status(true).then((s) => s && load(""));
+    loadEnvs();
+  }, [status, load, loadEnvs]);
+  // Another device edited, or the draft was sent.
+  useFeedEvent(
+    "project.files",
+    useCallback(
+      (d: unknown) => {
+        if ((d as { project_id?: string }).project_id !== project.id) return;
+        void status();
+        loadEnvs();
+      },
+      [project.id, status, loadEnvs],
+    ),
+  );
 
   const toggle = (dir: string) => {
     setHere(dir);
@@ -129,32 +194,23 @@ export function FilesPane({
       return n;
     });
   };
-  /** Opens every folder above p, so it shows in the tree. */
   const reveal = (p: string) => {
     const above: string[] = [];
     for (let d = parentOf(p); d; d = parentOf(d)) above.push(d);
     setExpanded((s) => new Set([...s, ...above]));
     for (const d of above) if (!dirs[d]?.entries) load(d);
   };
-  const refresh = () => {
-    for (const d of Object.keys(dirs)) if (d === "" || expanded.has(d)) load(d);
-  };
 
-  // ---- the file
-  /** Runs then now, or after asking what to do with unsaved edits. */
   const leaving = (then: () => void) => (dirty ? setDialog({ kind: "leave", then }) : then());
 
-  const openFile = (p: string) => {
-    if (p === path && shown.kind !== "error") {
-      setPhoneEditor(true);
-      return;
-    }
+  const openFile = (p: string, place: Place = "git") => {
+    if (p === path && shown.kind !== "error") return setPhoneEditor(true);
     leaving(() => {
-      setShown({ kind: "loading", path: p });
-      setHere(parentOf(p));
+      setShown({ kind: "loading", path: p, place });
+      if (place === "git") setHere(parentOf(p));
       setPhoneEditor(true);
-      workApi
-        .read(sid, p)
+      api
+        .read(place, p)
         .then((f) => {
           if (f.too_large || f.size > MAX_EDIT) setShown({ kind: "blocked", path: p, size: f.size, why: "large" });
           else if (f.binary) setShown({ kind: "blocked", path: p, size: f.size, why: "binary" });
@@ -165,46 +221,42 @@ export function FilesPane({
   };
 
   const save = useCallback(
-    (how: "normal" | "overwrite" | "env-ok" = "normal") => {
+    (how: "normal" | "overwrite" = "normal") => {
       if (!open || saving || readOnly) return;
-      if (how === "env-ok") envOk.current.add(open.path);
-      else if (isEnvFile(open.path) && open.committable && !envOk.current.has(open.path)) {
-        setDialog({ kind: "env", path: open.path });
-        return;
-      }
       const text = open.text;
       const version = open.conflict === "gone" ? undefined : how === "overwrite" ? "any" : open.version;
       setSaving(true);
-      workApi
-        .save(sid, open.path, text, version)
+      api
+        .save(open.place, open.path, text, version)
         .then((r) => {
-          act({ t: "saved", text, version: r.version, committable: r.committable });
+          act({ t: "saved", text, version: r.version });
           setSavedAt(Date.now());
-          if (open.conflict === "gone") load(parentOf(open.path));
+          if (open.place === "env") loadEnvs();
+          else void status();
         })
         .catch((e: unknown) => {
           if (!isConflict(e)) return onError((e as Error).message);
-          // Someone else saved first: show what is on disk now.
-          return workApi
-            .read(sid, open.path)
+          return api
+            .read(open.place, open.path)
             .then((f) => act({ t: "disk", file: f }))
             .catch(() => act({ t: "disk", file: null }));
         })
         .finally(() => setSaving(false));
     },
-    [open, saving, readOnly, sid, act, onError, load],
+    [open, saving, readOnly, api, act, onError, status, loadEnvs],
   );
   const saveRef = useRef(save);
   saveRef.current = save;
 
-  // The open file against the disk: an agent may be editing it too.
+  // The open file against the disk: another device may edit it too.
+  const openPath = open?.path;
+  const openPlace = open?.place;
   useEffect(() => {
-    if (!active || !open || saving) return;
-    const p = open.path;
+    if (!openPath || !openPlace || saving) return;
     const check = () => {
       if (document.visibilityState !== "visible") return;
-      workApi
-        .read(sid, p)
+      api
+        .read(openPlace, openPath)
         .then((f) => act({ t: "disk", file: f }))
         .catch((e: unknown) => {
           if (e instanceof ApiError && e.status === 404) act({ t: "disk", file: null });
@@ -216,11 +268,10 @@ export function FilesPane({
       clearInterval(id);
       window.removeEventListener("focus", check);
     };
-  }, [active, open?.path, saving, sid, act]);
+  }, [openPath, openPlace, saving, api, act]);
 
-  // Unsaved edits: the tab shows a dot, and leaving asks first.
+  // Unsaved edits (in the editor, not yet in the draft) ask before leaving.
   useEffect(() => {
-    onDirty(dirty);
     if (!dirty) return;
     const before = (e: BeforeUnloadEvent) => e.preventDefault();
     window.addEventListener("beforeunload", before);
@@ -229,8 +280,7 @@ export function FilesPane({
       window.removeEventListener("beforeunload", before);
       setLeaveGuard(null);
     };
-  }, [dirty, onDirty]);
-  useEffect(() => () => onDirty(false), [onDirty]);
+  }, [dirty]);
 
   useEffect(() => {
     if (!savedAt) return;
@@ -238,21 +288,41 @@ export function FilesPane({
     return () => clearTimeout(id);
   }, [savedAt]);
 
+  const run = (f: () => Promise<unknown>) => {
+    setBusy(true);
+    f()
+      .catch((e: Error) => onError(e.message))
+      .finally(() => setBusy(false));
+  };
+  /** After the draft moved under the editor (bring in, discard, resolve). */
+  const afterDraft = (s: FilesState) => {
+    setState(s);
+    reloadTree();
+    if (open && !isDirty(open))
+      api
+        .read(open.place, open.path)
+        .then((f) => setShown({ kind: "text", open: opened(f) }))
+        .catch(() => setShown({ kind: "none" }));
+  };
+
   // ---- changes to the tree
   const create = async (name: string, folder: boolean, dir: string) => {
     const p = joinPath(dir, name.trim().replace(/\/+$/, ""));
-    // "a/b/c.ts" makes a and b too.
+    if (isEnvFile(p) && !folder) {
+      await api.save("env", p, "");
+      loadEnvs();
+      return openFile(p, "env");
+    }
     const parts = p.split("/");
     for (let i = 1; i < parts.length; i++)
-      await workApi.mkdir(sid, parts.slice(0, i).join("/")).catch((e: unknown) => {
+      await api.mkdir(parts.slice(0, i).join("/")).catch((e: unknown) => {
         if (!isConflict(e)) throw e;
       });
-    if (folder) await workApi.mkdir(sid, p);
-    else await workApi.save(sid, p, "");
+    if (folder) await api.mkdir(p);
+    else await api.save("git", p, "");
     load(dir);
-    const top = parts.slice(0, dir ? dir.split("/").length + 1 : 1).join("/");
-    if (top !== p) load(top);
     reveal(p);
+    void status();
     if (folder) {
       setExpanded((s) => new Set([...s, p]));
       load(p);
@@ -263,8 +333,9 @@ export function FilesPane({
   const rename = async (from: string, name: string) => {
     const to = joinPath(parentOf(from), name.trim());
     if (to === from) return;
-    await workApi.move(sid, from, to);
+    await api.move(from, to);
     load(parentOf(from));
+    void status();
     setShown((s) => {
       const sp = shownPath(s);
       if (!sp || !inside(sp, from)) return s;
@@ -275,37 +346,19 @@ export function FilesPane({
     setDirs((d) => Object.fromEntries(Object.entries(d).filter(([k]) => !inside(k, from))));
   };
 
-  const remove = (p: string) => {
-    workApi
-      .remove(sid, p)
-      .then(() => {
+  const remove = (p: string, place: Place) =>
+    run(async () => {
+      await api.remove(place, p);
+      if (place === "env") loadEnvs();
+      else {
         load(parentOf(p));
-        if (path && inside(path, p)) {
-          setShown({ kind: "none" });
-          setPhoneEditor(false);
-        }
-        if (inside(here, p)) setHere(parentOf(p));
-      })
-      .catch((e: Error) => onError(e.message));
-  };
-
-  /** .gitignore gets the .env, then the .env is saved. */
-  const ignoreAndSave = async (p: string) => {
-    const gi = ".gitignore";
-    let text = "";
-    let version: string | undefined;
-    try {
-      const f = await workApi.read(sid, gi);
-      text = f.content;
-      version = f.version;
-    } catch (e) {
-      if (!(e instanceof ApiError && e.status === 404)) throw e;
-    }
-    const line = "/" + p;
-    await workApi.save(sid, gi, (text && !text.endsWith("\n") ? text + "\n" : text) + line + "\n", version);
-    if (!text) load("");
-    saveRef.current("env-ok");
-  };
+        void status();
+      }
+      if (path && inside(path, p)) {
+        setShown({ kind: "none" });
+        setPhoneEditor(false);
+      }
+    });
 
   const rowMenu = (p: string, dir: boolean): MenuItem[] => [
     ...(dir
@@ -322,31 +375,115 @@ export function FilesPane({
           },
         ]
       : []),
+    ...(!dir && changes.has(p)
+      ? [
+          {
+            label: "Discard my change",
+            icon: "restore" as const,
+            onSelect: () => run(() => api.discard(p).then(afterDraft)),
+          },
+        ]
+      : []),
     { label: "Rename", onSelect: () => leaving(() => setDialog({ kind: "rename", path: p, dir })) },
-    { label: "Delete", icon: "trash", danger: true, onSelect: () => setDialog({ kind: "delete", path: p, dir }) },
+    {
+      label: "Delete",
+      icon: "trash",
+      danger: true,
+      onSelect: () => setDialog({ kind: "delete", path: p, dir, place: "git" }),
+    },
   ];
+
+  const hoverMenu = (node: ReactNode) => (
+    <span className={cn("shrink-0", !touch && "opacity-0 group-hover:opacity-100 focus-within:opacity-100")}>
+      {node}
+    </span>
+  );
+
+  const row = (o: {
+    key: string;
+    depth: number;
+    label: string;
+    icon: ReactNode;
+    current: boolean;
+    onClick: () => void;
+    title?: string;
+    dim?: boolean;
+    expanded?: boolean;
+    mark?: ReactNode;
+    menu?: ReactNode;
+  }) => (
+    <div
+      key={o.key}
+      className={cn(
+        "group flex items-center pr-1 transition-colors",
+        o.current ? "bg-[rgb(var(--ink)/0.08)]" : "hover:bg-[rgb(var(--ink)/0.04)]",
+      )}
+    >
+      <button
+        type="button"
+        role="treeitem"
+        aria-expanded={o.expanded}
+        aria-selected={o.current}
+        className={cn(
+          "flex min-w-0 flex-1 items-center gap-1.5 text-left text-[12.5px]",
+          touch ? "py-2.5" : "py-[5px]",
+          o.current ? "text-[var(--t1)]" : "text-[var(--t2)]",
+          o.dim && "opacity-45",
+        )}
+        style={{ paddingLeft: 8 + o.depth * 14 }}
+        title={o.title}
+        onClick={o.onClick}
+      >
+        <span
+          className={cn("inline-flex w-3.5 shrink-0 text-[var(--t4)] transition-transform", o.expanded && "rotate-90")}
+        >
+          {o.expanded !== undefined ? <Icon name="chevron" size={12} /> : null}
+        </span>
+        {o.icon}
+        <span className="truncate">{o.label}</span>
+        {o.mark}
+      </button>
+      {o.menu}
+    </div>
+  );
+
+  const markOf = (p: string, isCurrent: boolean): ReactNode => {
+    const st = changes.get(p);
+    return (
+      <>
+        {isCurrent && dirty ? (
+          <i className="ml-1 size-1.5 shrink-0 rounded-full bg-[var(--wait)]" aria-label="unsaved" />
+        ) : null}
+        {st ? (
+          <span
+            className="ml-auto shrink-0 pr-1 font-mono text-[10.5px] font-semibold"
+            style={{ color: MARK[st].color }}
+            title={MARK[st].label}
+            aria-label={MARK[st].label}
+          >
+            {MARK[st].letter}
+          </span>
+        ) : null}
+      </>
+    );
+  };
 
   const tree = (dir: string, depth: number): ReactNode => {
     const d = dirs[dir];
-    if (!d?.entries) {
-      if (d?.error)
-        return (
-          <div className="px-3 py-1.5 text-[12px] text-[var(--danger)]" style={{ paddingLeft: 12 + depth * 14 }}>
-            {d.error}{" "}
-            <button type="button" className="underline" onClick={() => load(dir)}>
-              Retry
-            </button>
-          </div>
-        );
-      return (
-        <div className="px-3 py-1.5 text-[12px] text-[var(--t4)]" style={{ paddingLeft: 12 + depth * 14 }}>
+    const pad = { paddingLeft: 30 + depth * 14 };
+    if (!d?.entries)
+      return d?.error ? (
+        <div className="py-1.5 text-[12px] text-[var(--danger)]" style={pad}>
+          {d.error}
+        </div>
+      ) : (
+        <div className="py-1.5 text-[12px] text-[var(--t4)]" style={pad}>
           Loading…
         </div>
       );
-    }
     if (!d.entries.length && depth > 0)
       return (
-        <div className="py-1 text-[12px] text-[var(--t4)] italic" style={{ paddingLeft: 30 + depth * 14 }}>
+        <div className="py-1 text-[12px] text-[var(--t4)] italic" style={pad}>
           empty
         </div>
       );
@@ -354,61 +491,32 @@ export function FilesPane({
       <>
         {d.entries.map((e) => {
           const p = joinPath(dir, e.name);
-          const isOpen = e.dir && expanded.has(p);
-          const heavy = e.dir && isHeavy(e.name);
+          const isOpen = !!e.dir && expanded.has(p);
+          const heavy = !!e.dir && isHeavy(e.name);
           const current = !e.dir && p === path;
           return (
             <div key={p} role="none">
-              <div
-                className={cn(
-                  "group flex items-center pr-1 transition-colors",
-                  current ? "bg-[rgb(var(--ink)/0.08)]" : "hover:bg-[rgb(var(--ink)/0.04)]",
-                )}
-              >
-                <button
-                  type="button"
-                  role="treeitem"
-                  aria-expanded={e.dir ? isOpen : undefined}
-                  aria-selected={current}
-                  className={cn(
-                    "flex min-w-0 flex-1 items-center gap-1.5 text-left text-[12.5px]",
-                    touch ? "py-2.5" : "py-[5px]",
-                    current ? "text-[var(--t1)]" : "text-[var(--t2)]",
-                    heavy && "opacity-45",
-                  )}
-                  style={{ paddingLeft: 8 + depth * 14 }}
-                  title={heavy ? `${e.name}: made by tools, usually not edited by hand` : p}
-                  onClick={() => (e.dir ? toggle(p) : openFile(p))}
-                >
-                  <span
-                    className={cn(
-                      "inline-flex w-3.5 shrink-0 text-[var(--t4)] transition-transform",
-                      isOpen && "rotate-90",
-                    )}
-                  >
-                    {e.dir ? <Icon name="chevron" size={12} /> : null}
-                  </span>
-                  <Icon name={e.dir ? "folder" : "file"} size={14} className="shrink-0 text-[var(--t4)]" />
-                  <span className="truncate">{e.name}</span>
-                  {e.link ? <span className="shrink-0 text-[10.5px] text-[var(--t4)]">↗</span> : null}
-                  {current && dirty ? (
-                    <i className="ml-1 size-1.5 shrink-0 rounded-full bg-[var(--wait)]" aria-label="unsaved" />
-                  ) : null}
-                </button>
-                {readOnly ? null : (
-                  <span
-                    className={cn("shrink-0", !touch && "opacity-0 group-hover:opacity-100 focus-within:opacity-100")}
-                  >
-                    <MenuButton label={`Actions for ${e.name}`} items={rowMenu(p, !!e.dir)} size={24} />
-                  </span>
-                )}
-              </div>
+              {row({
+                key: p,
+                depth,
+                label: e.name + (e.link ? " ↗" : ""),
+                icon: <Icon name={e.dir ? "folder" : "file"} size={14} className="shrink-0 text-[var(--t4)]" />,
+                current,
+                expanded: e.dir ? isOpen : undefined,
+                dim: heavy,
+                title: heavy ? `${e.name}: made by tools, usually not edited by hand` : p,
+                onClick: () => (e.dir ? toggle(p) : openFile(p)),
+                mark: e.dir ? null : markOf(p, current),
+                menu: readOnly
+                  ? null
+                  : hoverMenu(<MenuButton label={`Actions for ${e.name}`} items={rowMenu(p, !!e.dir)} size={24} />),
+              })}
               {isOpen ? tree(p, depth + 1) : null}
             </div>
           );
         })}
         {d.truncated ? (
-          <div className="py-1 text-[11.5px] text-[var(--t4)]" style={{ paddingLeft: 30 + depth * 14 }}>
+          <div className="py-1 text-[11.5px] text-[var(--t4)]" style={pad}>
             Only the first 2000 entries
           </div>
         ) : null}
@@ -416,85 +524,217 @@ export function FilesPane({
     );
   };
 
+  const deleted = (state?.changes ?? []).filter((c) => c.status === "deleted");
+  const small = { width: 24, height: 24 };
+
   const list = (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex h-10 shrink-0 items-center gap-1 border-b border-[var(--line)] pr-1.5 pl-3">
-        <span className="label flex-1 truncate">{session.name}</span>
+    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-4" role="tree" aria-label="Files">
+      {readOnly ? null : (
+        <section className="border-b border-[var(--line)] pt-2 pb-2" aria-label="Project files outside git">
+          <div className="flex items-center gap-1 pr-1.5 pl-3">
+            <Icon name="lock" size={13} className="text-[var(--t4)]" />
+            <span className="label flex-1" title="Brine keeps them for the project, encrypted; new sessions get a copy">
+              Outside git
+            </span>
+            {envs.length ? (
+              <button
+                type="button"
+                className="icon-btn"
+                style={small}
+                aria-label="Apply to open sessions"
+                title="Apply to open sessions"
+                onClick={() => setDialog({ kind: "apply-env" })}
+              >
+                <Icon name="refresh" size={13} />
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="icon-btn"
+              style={small}
+              aria-label="New .env file"
+              title="New .env file"
+              onClick={() => setDialog({ kind: "new-env" })}
+            >
+              <Icon name="plus" size={14} />
+            </button>
+          </div>
+          {envs.length ? (
+            envs.map((f) =>
+              row({
+                key: "env:" + f.path,
+                depth: 0,
+                label: f.path,
+                icon: <Icon name="key" size={14} className="shrink-0 text-[var(--t4)]" />,
+                current: f.path === path,
+                title: `${f.path} · kept by Brine, never in git`,
+                onClick: () => openFile(f.path, "env"),
+                mark: <span className="ml-auto shrink-0 pr-1 text-[10.5px] text-[var(--t4)]">{f.vars}</span>,
+                menu: hoverMenu(
+                  <MenuButton
+                    label={`Actions for ${f.path}`}
+                    size={24}
+                    items={[
+                      {
+                        label: "Delete",
+                        icon: "trash",
+                        danger: true,
+                        onSelect: () => setDialog({ kind: "delete", path: f.path, dir: false, place: "env" }),
+                      },
+                    ]}
+                  />,
+                ),
+              }),
+            )
+          ) : (
+            <p className="px-4 pt-1 text-[11.5px] leading-snug text-[var(--t4)]">
+              .env files you add here stay out of git. Each new session gets a copy.
+            </p>
+          )}
+        </section>
+      )}
+      <div className="flex h-9 items-center gap-1 pr-1.5 pl-3">
+        <Icon name="branch" size={13} className="text-[var(--t4)]" />
+        <span className="label flex-1 truncate">{state?.default ?? "main"}</span>
         {readOnly ? null : (
           <>
             <button
               type="button"
               className="icon-btn"
+              style={small}
               aria-label="New file"
               title={`New file in ${here || "the top folder"}`}
               onClick={() => setDialog({ kind: "new", folder: false, dir: here })}
             >
-              <Icon name="file" size={15} />
+              <Icon name="file" size={14} />
             </button>
             <button
               type="button"
               className="icon-btn"
+              style={small}
               aria-label="New folder"
               title={`New folder in ${here || "the top folder"}`}
               onClick={() => setDialog({ kind: "new", folder: true, dir: here })}
             >
-              <Icon name="folder" size={15} />
+              <Icon name="folder" size={14} />
             </button>
           </>
         )}
-        <button type="button" className="icon-btn" aria-label="Refresh" title="Refresh" onClick={refresh}>
-          <Icon name="refresh" size={15} />
+        <button
+          type="button"
+          className="icon-btn"
+          style={small}
+          aria-label="Refresh"
+          title="Read main again"
+          onClick={() => void status(true).then(reloadTree)}
+        >
+          <Icon name="refresh" size={14} />
         </button>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-1" role="tree" aria-label="Files">
-        {dirs[""]?.entries?.length === 0 ? (
-          <p className="px-4 py-6 text-[12.5px] text-[var(--t4)]">This session has no files yet.</p>
-        ) : (
-          tree("", 0)
-        )}
-      </div>
+      {tree("", 0)}
+      {deleted.length ? (
+        <div className="mt-2 border-t border-[var(--line)] pt-2">
+          <p className="label px-3 pb-1">Deleted in the draft</p>
+          {deleted.map((c) =>
+            row({
+              key: "del:" + c.path,
+              depth: 0,
+              label: c.path,
+              icon: <Icon name="file" size={14} className="shrink-0 text-[var(--t4)]" />,
+              current: false,
+              onClick: () => {},
+              dim: true,
+              mark: markOf(c.path, false),
+              menu: readOnly ? null : (
+                <MenuButton
+                  label={`Actions for ${c.path}`}
+                  size={24}
+                  items={[
+                    {
+                      label: "Bring it back",
+                      icon: "restore",
+                      onSelect: () => run(() => api.discard(c.path).then(afterDraft)),
+                    },
+                  ]}
+                />
+              ),
+            }),
+          )}
+        </div>
+      ) : null}
     </div>
   );
 
-  return (
-    <div className="flex min-h-0 flex-1 bg-[var(--editor-bg)]" data-testid="files">
-      <aside
-        className={cn(
-          "min-h-0 w-full flex-col border-[var(--line)] bg-[var(--panel)] md:flex md:w-64 md:shrink-0 md:border-r lg:w-72",
-          phoneEditor && path ? "hidden" : "flex",
-        )}
-      >
-        {list}
-      </aside>
-      <section className={cn("min-h-0 min-w-0 flex-1 flex-col md:flex", phoneEditor && path ? "flex" : "hidden")}>
-        <EditorSide
-          shown={shown}
-          dirty={dirty}
-          saving={saving}
-          saved={!!savedAt}
-          readOnly={readOnly}
-          active={active}
-          view={view}
-          onBack={() => setPhoneEditor(false)}
-          onEdit={(text) => act({ t: "edit", text })}
-          onSave={() => saveRef.current()}
-          onReload={() => act({ t: "reload" })}
-          onOverwrite={() => save("overwrite")}
-          onClose={() =>
-            leaving(() => {
-              setShown({ kind: "none" });
-              setPhoneEditor(false);
-            })
-          }
-        />
-      </section>
+  if (failed && !state)
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
+        <Icon name="warn" size={24} className="text-[var(--wait)]" />
+        <p className="max-w-md text-[13px] text-[var(--t2)]">{failed}</p>
+        <button type="button" className="btn" onClick={() => void status(true).then((s) => s && load(""))}>
+          Try again
+        </button>
+      </div>
+    );
 
-      {dialog?.kind === "new" ? (
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <DraftBar
+        state={state}
+        readOnly={readOnly}
+        busy={busy}
+        dirty={dirty}
+        onReview={() => setDialog({ kind: "review" })}
+        onDiscard={() => setDialog({ kind: "discard-all" })}
+        onBringIn={() => run(() => api.bringIn().then(afterDraft))}
+      />
+      <div className="flex min-h-0 flex-1 overflow-hidden border-t border-[var(--line)] bg-[var(--editor-bg)] lg:rounded-[var(--r-lg)] lg:border">
+        <aside
+          className={cn(
+            "min-h-0 w-full flex-col border-[var(--line)] bg-[var(--panel)] md:flex md:w-64 md:shrink-0 md:border-r lg:w-72",
+            phoneEditor && path ? "hidden" : "flex",
+          )}
+        >
+          {list}
+        </aside>
+        <section className={cn("min-h-0 min-w-0 flex-1 flex-col md:flex", phoneEditor && path ? "flex" : "hidden")}>
+          <EditorSide
+            shown={shown}
+            dirty={dirty}
+            saving={saving}
+            saved={!!savedAt}
+            readOnly={readOnly}
+            conflicts={conflicts}
+            view={view}
+            onBack={() => setPhoneEditor(false)}
+            onEdit={(text) => act({ t: "edit", text })}
+            onSave={() => saveRef.current()}
+            onReload={() => act({ t: "reload" })}
+            onOverwrite={() => save("overwrite")}
+            onTake={(side) => open && run(() => api.resolve(open.path, side).then(afterDraft))}
+            onApplyEnv={() => setDialog({ kind: "apply-env" })}
+            onClose={() =>
+              leaving(() => {
+                setShown({ kind: "none" });
+                setPhoneEditor(false);
+              })
+            }
+          />
+        </section>
+      </div>
+
+      {dialog?.kind === "new" || dialog?.kind === "new-env" ? (
         <NameSheet
-          title={dialog.folder ? "New folder" : "New file"}
-          where={dialog.dir}
+          title={dialog.kind === "new-env" ? "New .env file" : dialog.folder ? "New folder" : "New file"}
+          where={dialog.kind === "new-env" ? "" : dialog.dir}
+          initial={dialog.kind === "new-env" ? ".env" : ""}
+          hint={
+            dialog.kind === "new-env"
+              ? "Kept by Brine for the project, encrypted, never in git. A path such as apps/web/.env.local works too."
+              : undefined
+          }
           action="Create"
-          onSubmit={(n) => create(n, dialog.folder, dialog.dir)}
+          check={(n) => (dialog.kind === "new-env" && !isEnvFile(n) ? "Name it .env or .env.something." : null)}
+          onSubmit={(n) => create(n, dialog.kind === "new" && dialog.folder, dialog.kind === "new" ? dialog.dir : "")}
           onClose={() => setDialog(null)}
         />
       ) : dialog?.kind === "rename" ? (
@@ -510,13 +750,40 @@ export function FilesPane({
         <ConfirmSheet
           title={`Delete ${baseName(dialog.path)}?`}
           body={
-            dialog.dir
-              ? `The folder ${dialog.path} and everything in it leave the session. Only what was committed can come back.`
-              : `${dialog.path} leaves the session. Only what was committed can come back.`
+            dialog.place === "env"
+              ? `Brine forgets ${dialog.path} for this project. Sessions that already have it keep their copy.`
+              : dialog.dir
+                ? `The folder ${dialog.path} and everything in it leave the draft. Nothing changes on main until you send.`
+                : `${dialog.path} leaves the draft. Nothing changes on main until you send.`
           }
           action="Delete"
           danger
-          onConfirm={() => remove(dialog.path)}
+          onConfirm={() => remove(dialog.path, dialog.place)}
+          onClose={() => setDialog(null)}
+        />
+      ) : dialog?.kind === "discard-all" ? (
+        <ConfirmSheet
+          title="Discard the draft?"
+          body="Every change not sent goes away, and the files are main's again."
+          action="Discard all changes"
+          danger
+          onConfirm={() => run(() => api.discard().then(afterDraft))}
+          onClose={() => setDialog(null)}
+        />
+      ) : dialog?.kind === "apply-env" ? (
+        <ApplyEnvSheet api={api} onClose={() => setDialog(null)} onError={onError} />
+      ) : dialog?.kind === "review" && state ? (
+        <ReviewSheet
+          api={api}
+          state={state}
+          onSent={(s) => {
+            setState(s);
+            reloadTree();
+          }}
+          onBringIn={() => {
+            setDialog(null);
+            run(() => api.bringIn().then(afterDraft));
+          }}
           onClose={() => setDialog(null)}
         />
       ) : dialog?.kind === "leave" && open ? (
@@ -532,10 +799,11 @@ export function FilesPane({
                 const then = dialog.then;
                 setDialog(null);
                 const text = open.text;
-                workApi
-                  .save(sid, open.path, text, open.conflict === "gone" ? undefined : open.version)
+                api
+                  .save(open.place, open.path, text, open.conflict === "gone" ? undefined : open.version)
                   .then((r) => {
-                    act({ t: "saved", text, version: r.version, committable: r.committable });
+                    act({ t: "saved", text, version: r.version });
+                    void status();
                     then();
                   })
                   .catch((e: Error) =>
@@ -562,41 +830,301 @@ export function FilesPane({
             </button>
           </div>
         </Sheet>
-      ) : dialog?.kind === "env" ? (
-        <Sheet title="This .env would be committed" onClose={() => setDialog(null)}>
-          <p className="mb-5 text-[13px] leading-relaxed text-[var(--t2)]">
-            git does not ignore <span className="font-mono">{dialog.path}</span>, so its secrets would go into the
-            session's next commit and to GitHub with it.
-          </p>
-          <div className="grid gap-2">
-            <button
-              type="button"
-              className="btn primary lg"
-              onClick={() => {
-                const p = dialog.path;
-                setDialog(null);
-                ignoreAndSave(p).catch((e: Error) => onError(e.message));
-              }}
-            >
-              Add it to .gitignore and save
-            </button>
-            <button
-              type="button"
-              className="btn lg"
-              onClick={() => {
-                setDialog(null);
-                save("env-ok");
-              }}
-            >
-              Save anyway
-            </button>
-            <button type="button" className="btn ghost" onClick={() => setDialog(null)}>
-              Cancel
-            </button>
-          </div>
-        </Sheet>
       ) : null}
     </div>
+  );
+}
+
+/** The draft: how many changes wait, and what to do with them. */
+export function DraftBar({
+  state,
+  readOnly,
+  busy,
+  dirty,
+  onReview,
+  onDiscard,
+  onBringIn,
+}: {
+  state: FilesState | null;
+  readOnly: boolean;
+  busy: boolean;
+  dirty: boolean;
+  onReview: () => void;
+  onDiscard: () => void;
+  onBringIn: () => void;
+}) {
+  const n = state?.changes.length ?? 0;
+  const conflicts = state?.changes.filter((c) => c.status === "conflict").length ?? 0;
+  const behind = state?.behind ?? 0;
+  const main = state?.default ?? "main";
+  return (
+    <div className="flex shrink-0 flex-col gap-2 px-3 pb-2 lg:px-0" data-testid="draft-bar">
+      <div className="flex min-h-8 flex-wrap items-center gap-2">
+        {n ? (
+          <span className="chip waiting" role="status">
+            <i className="dot" />
+            {draftLabel(n)}
+          </span>
+        ) : (
+          <span className="text-[12.5px] text-[var(--t3)]" role="status">
+            {state ? `Up to date with ${main}` : "Reading main…"}
+          </span>
+        )}
+        {state?.sent ? (
+          <span className="truncate text-[11.5px] text-[var(--t4)]" title={state.sent.title}>
+            {state.sent.pr ? (
+              <a className="underline" href={state.sent.pr} target="_blank" rel="noreferrer">
+                Pull request
+              </a>
+            ) : (
+              `Sent to ${state.sent.to}`
+            )}{" "}
+            · {ago(state.sent.at)}
+          </span>
+        ) : null}
+        <span className="flex-1" />
+        {readOnly || !n ? null : (
+          <>
+            <button type="button" className="btn sm ghost" disabled={busy} onClick={onDiscard}>
+              Discard
+            </button>
+            <button
+              type="button"
+              className="btn sm primary"
+              disabled={busy || conflicts > 0 || dirty}
+              title={
+                dirty
+                  ? "Save the open file first"
+                  : conflicts
+                    ? "Solve the conflicts first"
+                    : `Review and send to ${main}`
+              }
+              onClick={onReview}
+            >
+              <Icon name="branch" size={14} /> {`Ask for ${main}`}
+            </button>
+          </>
+        )}
+      </div>
+      {behind > 0 && !readOnly ? (
+        <div
+          className="flex flex-wrap items-center gap-2 rounded-[var(--r-md)] border border-[var(--line)] bg-[color-mix(in_srgb,var(--wait)_10%,transparent)] px-3 py-2 text-[12.5px]"
+          role="alert"
+        >
+          <Icon name="warn" size={15} className="shrink-0 text-[var(--wait)]" />
+          <span className="min-w-0 flex-1 text-[var(--t1)]">
+            {behind === 1 ? `${main} has 1 new commit.` : `${main} has ${behind} new commits.`}{" "}
+            {n ? "Bring them into your draft before sending." : ""}
+          </span>
+          <button type="button" className="btn sm" disabled={busy} onClick={onBringIn}>
+            Bring them in
+          </button>
+        </div>
+      ) : null}
+      {conflicts > 0 ? (
+        <div
+          className="flex items-center gap-2 rounded-[var(--r-md)] border border-[var(--line)] bg-[color-mix(in_srgb,var(--danger)_10%,transparent)] px-3 py-2 text-[12.5px] text-[var(--t1)]"
+          role="alert"
+        >
+          <Icon name="warn" size={15} className="shrink-0 text-[var(--danger)]" />
+          {conflicts === 1
+            ? `1 file changed both on ${main} and in your draft. Solve it before sending.`
+            : `${conflicts} files changed both on ${main} and in your draft. Solve them before sending.`}
+        </div>
+      ) : null}
+      {state?.fetch_error ? <p className="text-[11.5px] text-[var(--t4)]">{state.fetch_error}</p> : null}
+    </div>
+  );
+}
+
+/** The review: the draft's diff, a commit message, and Send. */
+function ReviewSheet({
+  api,
+  state,
+  onSent,
+  onBringIn,
+  onClose,
+}: {
+  api: FilesApi;
+  state: FilesState;
+  onSent: (s: FilesState) => void;
+  onBringIn: () => void;
+  onClose: () => void;
+}) {
+  const [diff, setDiff] = useState<Diff | null>(null);
+  const [openFiles, setOpenFiles] = useState<ReadonlySet<string>>(new Set());
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<{ code?: string; message: string } | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const main = state.default;
+  useEffect(() => {
+    api
+      .diff()
+      .then((d) => {
+        setDiff(d);
+        if (d.files.length <= 3) setOpenFiles(new Set(d.files.map((f) => f.path)));
+      })
+      .catch((e: Error) => setProblem({ message: e.message }));
+  }, [api]);
+
+  const send = (asBranch: boolean) => (e?: FormEvent) => {
+    e?.preventDefault();
+    if (!message.trim() || busy) return;
+    setBusy(true);
+    setProblem(null);
+    api
+      .send(message, asBranch)
+      .then(async (sent) => {
+        setDone(
+          sent.pr
+            ? `Sent as ${sent.branch ?? "a branch"}, with a pull request.`
+            : sent.branch
+              ? `Pushed ${sent.branch}. The pull request was not opened.`
+              : `Sent to ${main}. Open sessions of this project show that it has news.`,
+        );
+        onSent(await api.open(false));
+      })
+      .catch((err: Error) => setProblem({ code: errorCode(err), message: err.message }))
+      .finally(() => setBusy(false));
+  };
+
+  return (
+    <Sheet title={done ? "Sent" : `Ask for ${main}`} onClose={onClose} wide>
+      {done ? (
+        <div className="space-y-4">
+          <p className="text-[13px] text-[var(--t2)]">{done}</p>
+          <button type="button" className="btn primary lg wide" onClick={onClose}>
+            Done
+          </button>
+        </div>
+      ) : (
+        <form onSubmit={send(false)} className="space-y-4">
+          {diff ? (
+            <ul className="card divide max-h-[45dvh] overflow-auto">
+              {diff.files.map((f) => (
+                <DiffFileView
+                  key={f.path}
+                  f={f}
+                  open={openFiles.has(f.path)}
+                  onToggle={() =>
+                    setOpenFiles((s) => {
+                      const n = new Set(s);
+                      if (n.has(f.path)) n.delete(f.path);
+                      else n.add(f.path);
+                      return n;
+                    })
+                  }
+                />
+              ))}
+            </ul>
+          ) : (
+            <p className="text-[12.5px] text-[var(--t4)]">Reading the changes…</p>
+          )}
+          <Field
+            label="Commit message"
+            hint={`The commit is in your name. A secret scan runs before it goes to ${main}.`}
+          >
+            <textarea
+              className="field min-h-20 font-mono text-[12.5px]"
+              value={message}
+              placeholder="Update the settings"
+              onChange={(e) => setMessage(e.target.value)}
+              maxLength={8000}
+              required
+            />
+          </Field>
+          {problem ? (
+            <div className="rounded-[var(--r-md)] border border-[var(--line)] px-3 py-2.5 text-[12.5px]" role="alert">
+              <p className="c-red whitespace-pre-wrap">
+                {problem.code === "protected"
+                  ? `${main} does not take direct pushes. Send the draft as a branch and open a pull request instead.`
+                  : problem.code === "behind"
+                    ? `${main} has new commits. Bring them into your draft first.`
+                    : problem.message}
+              </p>
+              {problem.code === "protected" ? (
+                <button type="button" className="btn primary mt-2.5" disabled={busy} onClick={send(true)}>
+                  Send as a branch and open a pull request
+                </button>
+              ) : problem.code === "behind" ? (
+                <button type="button" className="btn mt-2.5" onClick={onBringIn}>
+                  Bring them in
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+          <button
+            type="submit"
+            className={cn("btn lg wide", problem?.code === "protected" ? "ghost" : "primary")}
+            disabled={!message.trim() || busy || !diff}
+          >
+            {busy ? "Sending…" : `Send to ${main}`}
+          </button>
+        </form>
+      )}
+    </Sheet>
+  );
+}
+
+/** Puts the project's .env files in its open sessions. */
+function ApplyEnvSheet({
+  api,
+  onClose,
+  onError,
+}: {
+  api: FilesApi;
+  onClose: () => void;
+  onError: (m: string) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<string[] | null>(null);
+  return (
+    <Sheet title="Apply to open sessions" onClose={onClose}>
+      {result ? (
+        <div className="space-y-4">
+          <ul className="space-y-1 text-[12.5px] text-[var(--t2)]">
+            {result.length ? result.map((l) => <li key={l}>{l}</li>) : <li>No session of this project is running.</li>}
+          </ul>
+          <button type="button" className="btn primary lg wide" onClick={onClose}>
+            Done
+          </button>
+        </div>
+      ) : (
+        <>
+          <p className="mb-5 text-[13px] leading-relaxed text-[var(--t2)]">
+            The running sessions of this project get these .env files, replacing theirs. New sessions get them anyway.
+          </p>
+          <button
+            type="button"
+            className="btn primary lg wide"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              api
+                .applyEnv()
+                .then((r) =>
+                  setResult(
+                    r.sessions.map((s) =>
+                      s.error
+                        ? `${s.session}: ${s.error}`
+                        : s.failed
+                          ? `${s.session}: ${Object.entries(s.failed)
+                              .map(([k, v]) => `${k} (${v})`)
+                              .join(", ")}`
+                          : `${s.session}: done`,
+                    ),
+                  ),
+                )
+                .catch((e: Error) => onError(e.message))
+                .finally(() => setBusy(false));
+            }}
+          >
+            {busy ? "Applying…" : "Apply"}
+          </button>
+        </>
+      )}
+    </Sheet>
   );
 }
 
@@ -606,13 +1134,15 @@ function EditorSide({
   saving,
   saved,
   readOnly,
-  active,
+  conflicts,
   view,
   onBack,
   onEdit,
   onSave,
   onReload,
   onOverwrite,
+  onTake,
+  onApplyEnv,
   onClose,
 }: {
   shown: Shown;
@@ -620,13 +1150,15 @@ function EditorSide({
   saving: boolean;
   saved: boolean;
   readOnly: boolean;
-  active: boolean;
+  conflicts: number;
   view: RefObject<EditorView | null>;
   onBack: () => void;
   onEdit: (text: string) => void;
   onSave: () => void;
   onReload: () => void;
   onOverwrite: () => void;
+  onTake: (side: "mine" | "main") => void;
+  onApplyEnv: () => void;
   onClose: () => void;
 }) {
   if (shown.kind === "none")
@@ -634,13 +1166,18 @@ function EditorSide({
       <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
         <Icon name="file" size={28} className="text-[var(--t4)]" />
         <p className="text-[13px] text-[var(--t2)]">Pick a file to open it</p>
-        <p className="text-[12px] text-[var(--t4)]">
-          {readOnly ? "This device can only view." : `Edits go into the session without a commit. ${saveKey} saves.`}
+        <p className="max-w-sm text-[12px] text-[var(--t4)]">
+          {readOnly
+            ? "This device can only view."
+            : conflicts
+              ? "Files marked ! have conflicts to solve."
+              : `Edits make a draft that goes to main only when you send it. ${saveKey} saves.`}
         </p>
       </div>
     );
   const path = shownPath(shown);
   const open = shown.kind === "text" ? shown.open : null;
+  const env = open?.place === "env" || (shown.kind === "loading" && shown.place === "env");
   return (
     <>
       <div className="flex h-10 shrink-0 items-center gap-2 border-b border-[var(--line)] pr-1.5 pl-1.5 md:pl-3">
@@ -658,6 +1195,11 @@ function EditorSide({
             />
           ) : null}
         </span>
+        {env ? (
+          <span className="chip max-sm:hidden" title="Kept by Brine for the project, encrypted. Never in git.">
+            <Icon name="lock" size={11} /> outside git
+          </span>
+        ) : null}
         {open && !readOnly ? (
           <>
             <span className="text-[11px] text-[var(--t4)] max-sm:hidden" aria-live="polite">
@@ -687,15 +1229,11 @@ function EditorSide({
         </button>
       </div>
       {open?.conflict ? (
-        <div
-          className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--line)] bg-[color-mix(in_srgb,var(--wait)_12%,transparent)] px-3 py-2 text-[12.5px]"
-          role="alert"
-        >
-          <Icon name="warn" size={15} className="shrink-0 text-[var(--wait)]" />
+        <Banner tone="wait">
           <span className="min-w-0 flex-1 text-[var(--t1)]">
             {open.conflict === "gone"
-              ? "This file was deleted on disk. Saving puts it back."
-              : "This file changed on disk since you opened it."}
+              ? "This file was deleted meanwhile. Saving puts it back."
+              : "This file changed since you opened it."}
           </span>
           {open.conflict === "gone" ? (
             <button type="button" className="btn sm primary" onClick={onSave}>
@@ -704,27 +1242,46 @@ function EditorSide({
           ) : (
             <>
               <button type="button" className="btn sm" onClick={onReload} title="Your changes are dropped">
-                Reload from disk
+                Reload
               </button>
-              <button type="button" className="btn sm danger" onClick={onOverwrite} title="What is on disk is replaced">
+              <button
+                type="button"
+                className="btn sm danger"
+                onClick={onOverwrite}
+                title="The other version is replaced"
+              >
                 Overwrite
               </button>
             </>
           )}
-        </div>
-      ) : open && isEnvFile(open.path) && open.committable && !readOnly ? (
-        <div className="flex shrink-0 items-center gap-2 border-b border-[var(--line)] px-3 py-1.5 text-[12px] text-[var(--t3)]">
-          <Icon name="warn" size={14} className="shrink-0 text-[var(--wait)]" />
-          git does not ignore this file: it would be committed.
-        </div>
+        </Banner>
+      ) : open?.conflicted && !readOnly ? (
+        <Banner tone="danger">
+          <span className="min-w-0 flex-1 text-[var(--t1)]">
+            Changed on main and in your draft. Edit between the markers and save, or take one side.
+          </span>
+          <button type="button" className="btn sm" onClick={() => onTake("mine")}>
+            Take mine
+          </button>
+          <button type="button" className="btn sm" onClick={() => onTake("main")}>
+            Take main&rsquo;s
+          </button>
+        </Banner>
+      ) : env && open && !readOnly ? (
+        <Banner tone="none">
+          <Icon name="lock" size={13} className="shrink-0 text-[var(--t4)]" />
+          <span className="min-w-0 flex-1 text-[var(--t3)]">Kept by Brine, never in git. New sessions get a copy.</span>
+          <button type="button" className="btn sm ghost" onClick={onApplyEnv}>
+            Apply to open sessions
+          </button>
+        </Banner>
       ) : null}
       {shown.kind === "text" ? (
         <CodeEditor
-          key={shown.open.path}
+          key={shown.open.place + shown.open.path}
           open={shown.open}
           readOnly={readOnly}
           view={view}
-          focus={active}
           onEdit={onEdit}
           onSave={onSave}
         />
@@ -752,6 +1309,28 @@ function EditorSide({
   );
 }
 
+function Banner({ tone, children }: { tone: "wait" | "danger" | "none"; children: ReactNode }) {
+  return (
+    <div
+      className={cn(
+        "flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--line)] px-3 py-2 text-[12.5px]",
+        tone === "wait" && "bg-[color-mix(in_srgb,var(--wait)_12%,transparent)]",
+        tone === "danger" && "bg-[color-mix(in_srgb,var(--danger)_10%,transparent)]",
+      )}
+      role={tone === "none" ? undefined : "alert"}
+    >
+      {tone === "none" ? null : (
+        <Icon
+          name="warn"
+          size={15}
+          className={cn("shrink-0", tone === "wait" ? "text-[var(--wait)]" : "text-[var(--danger)]")}
+        />
+      )}
+      {children}
+    </div>
+  );
+}
+
 type EditorModule = typeof CodeEditorModule;
 let editorModule: Promise<EditorModule> | null = null;
 const loadEditor = () => (editorModule ??= import("./code-editor"));
@@ -761,14 +1340,12 @@ function CodeEditor({
   open,
   readOnly,
   view,
-  focus,
   onEdit,
   onSave,
 }: {
   open: Open;
   readOnly: boolean;
   view: RefObject<EditorView | null>;
-  focus: boolean;
   onEdit: (text: string) => void;
   onSave: () => void;
 }) {
@@ -778,26 +1355,28 @@ function CodeEditor({
   const cb = useRef({ onEdit, onSave });
   cb.current = { onEdit, onSave };
   const mod = useRef<EditorModule | null>(null);
-  const first = useRef(open.text);
+  // One editor per file (the component is keyed by path): what it starts with.
+  const init = useRef({ doc: open.text, path: open.path, readOnly });
 
   useEffect(() => {
     let live = true;
     let v: EditorView | null = null;
+    const { doc, path, readOnly: ro } = init.current;
     loadEditor()
       .then((m) => {
         if (!live || !host.current) return;
         mod.current = m;
         v = m.createEditor(host.current, {
-          doc: first.current,
-          lang: languageOf(open.path),
-          readOnly,
-          env: isEnvFile(open.path),
+          doc,
+          lang: languageOf(path),
+          readOnly: ro,
+          env: isEnvFile(path),
           onChange: (t) => cb.current.onEdit(t),
           onSave: () => cb.current.onSave(),
         });
         view.current = v;
         setReady(true);
-        if (focus && !touch) v.focus();
+        if (!touch) v.focus();
       })
       .catch(() => live && setFailed(true));
     return () => {
@@ -805,10 +1384,8 @@ function CodeEditor({
       v?.destroy();
       if (view.current === v) view.current = null;
     };
-    // One editor per file (the component is keyed by path).
-  }, []);
+  }, [view]);
 
-  // A reload from disk, or discarded edits: the text changed from outside.
   useEffect(() => {
     if (ready && view.current && mod.current) mod.current.setText(view.current, open.text);
   }, [open.text, ready, view]);
@@ -833,14 +1410,18 @@ function NameSheet({
   title,
   where,
   initial = "",
+  hint,
   action,
+  check,
   onSubmit,
   onClose,
 }: {
   title: string;
   where: string;
   initial?: string;
+  hint?: string;
   action: string;
+  check?: (name: string) => string | null;
   onSubmit: (name: string) => Promise<unknown>;
   onClose: () => void;
 }) {
@@ -849,15 +1430,15 @@ function NameSheet({
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    // Select the name without its extension, as file managers do.
     const el = input.current;
     if (!el || !initial) return;
     const dot = initial.lastIndexOf(".");
-    el.setSelectionRange(0, dot > 0 ? dot : initial.length);
+    if (dot > 0) el.setSelectionRange(0, dot);
+    else el.setSelectionRange(initial.length, initial.length);
   }, [initial]);
-  const problem = nameProblem(name);
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    const problem = nameProblem(name) ?? check?.(name.trim()) ?? null;
     if (problem || busy) return setError(problem);
     setBusy(true);
     onSubmit(name.trim())
@@ -873,6 +1454,8 @@ function NameSheet({
           hint={
             error ? (
               <span className="c-red">{error}</span>
+            ) : hint ? (
+              hint
             ) : (
               <>
                 In <span className="font-mono">{where ? where + "/" : "the top folder"}</span>

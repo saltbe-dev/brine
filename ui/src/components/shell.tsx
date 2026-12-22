@@ -3,7 +3,7 @@ import { useEffect, useState, useSyncExternalStore, type CSSProperties, type Rea
 import { api, type Autonomy } from "../lib/api";
 import { useAgentInfo } from "../lib/agent";
 import { useFeed } from "../lib/feed";
-import { navigate, viewPath, type Route, type View } from "../lib/router";
+import { filesPath, navigate, viewPath, type Route, type View } from "../lib/router";
 import {
   AGENT_PROJECT,
   chipOf,
@@ -385,12 +385,32 @@ export function Sidebar({
             onClick={() => go(viewPath({ kind: "project", name: p.name }))}
             right={<span className="meta">{list.filter((s) => s.project_id === p.id).length}</span>}
           />
+          {p.name === AGENT_PROJECT ? null : (
+            <button
+              type="button"
+              className={cn(
+                "icon-btn -ml-1 shrink-0",
+                route.name === "files" && route.project === p.name
+                  ? "text-[var(--t1)]"
+                  : "opacity-60 group-hover:opacity-100",
+              )}
+              style={{ width: 22, height: 22 }}
+              aria-label={`Files of ${p.name}`}
+              title="Files"
+              onClick={() => go(filesPath(p.name))}
+            >
+              <Icon name="file" size={13} />
+            </button>
+          )}
           <span className="-ml-1 opacity-60 group-hover:opacity-100">
             <MenuButton
               label={`Project ${p.name}`}
               size={22}
               header={<p className="sub trunc px-2.5 pt-1 pb-1.5 font-mono text-[11px]">{p.host_path}</p>}
               items={[
+                ...(p.name === AGENT_PROJECT
+                  ? []
+                  : [{ label: "Files", icon: "file" as const, onSelect: () => go(filesPath(p.name)) }]),
                 {
                   label: "New session",
                   icon: "plus",

@@ -8,7 +8,8 @@ import { api, wsURL } from "../lib/api";
 import { backoff } from "../lib/backoff";
 import { copyText, frames, osc52, readClipboard } from "../lib/clipboard";
 import { addSessionFile, filesIn, pickFiles } from "../lib/files";
-import { useFeed } from "../lib/feed";
+import { useFeed, useFeedEvent } from "../lib/feed";
+import { mainNews, type Sent } from "../lib/workfiles";
 import { withCtrl } from "../lib/keys";
 import { useReadOnly } from "../lib/me";
 import { setMuted } from "../lib/notify";
@@ -38,8 +39,7 @@ import { Meter, StatusChip } from "../components/status";
 import { MenuButton, type MenuItem } from "../components/menu";
 import { AskBrineButton } from "../components/shell";
 import { dock, useDock } from "../lib/brine-dock";
-import { FILES_TAB, isShellId, MAIN_TAB, PREVIEW_TAB, resolveTab, shellLabel, tabAfterClose } from "../lib/shells";
-import { FilesPane } from "../components/files";
+import { isShellId, MAIN_TAB, PREVIEW_TAB, resolveTab, shellLabel, tabAfterClose } from "../lib/shells";
 import { PreviewBoundary, PreviewPane } from "../components/preview";
 
 /** The terminal palette follows the theme's terminal background. */
@@ -128,12 +128,6 @@ export function TerminalPage({ name, onError }: { name: string; onError: (m: str
 
   const ahead = useAhead(session);
   const shellTabs = useShells(session, onError);
-  const [filesDirty, setFilesDirty] = useState(false);
-  /** The session whose Files tab was opened: it stays mounted from then on. */
-  const [filesSeen, setFilesSeen] = useState("");
-  useEffect(() => {
-    if (shellTabs.active === FILES_TAB && session) setFilesSeen(session.id);
-  }, [shellTabs.active, session?.id]);
   // `exit` in a shell ends its tmux session: drop the tab instead of leaving a dead one.
   const { active: activeTab, forget } = shellTabs;
   useEffect(() => {
@@ -275,23 +269,11 @@ export function TerminalPage({ name, onError }: { name: string; onError: (m: str
           </span>
           {session ? <MenuButton label="Session actions" items={menu} /> : null}
         </header>
-        {session?.status === "running" ? (
-          <ShellTabs session={session} tabs={shellTabs} filesDirty={filesDirty} />
+        {session?.status === "running" && session.project !== AGENT_PROJECT ? (
+          <MainNews key={session.id} session={session} onError={onError} />
         ) : null}
-        {session?.status === "running" && filesSeen === session.id ? (
-          // Kept behind the other tabs once opened, so unsaved edits stay.
-          <div className={cn("min-h-0 flex-1 flex-col", shellTabs.active === FILES_TAB ? "flex" : "hidden")}>
-            <FilesPane
-              key={session.id}
-              session={session}
-              active={shellTabs.active === FILES_TAB}
-              onError={onError}
-              onDirty={setFilesDirty}
-            />
-          </div>
-        ) : null}
-        {session?.status === "running" && shellTabs.active === FILES_TAB ? null : session?.status === "running" &&
-          shellTabs.active === PREVIEW_TAB ? (
+        {session?.status === "running" ? <ShellTabs session={session} tabs={shellTabs} /> : null}
+        {session?.status === "running" && shellTabs.active === PREVIEW_TAB ? (
           // A failing preview never takes the terminal or this page with it.
           <PreviewBoundary key={session.id}>
             <PreviewPane session={session} onError={onError} />
@@ -397,11 +379,10 @@ function useShells(session: Session | undefined, onError: (m: string) => void): 
 
   useEffect(() => {
     setShells([]);
-    // /s/<name>#preview opens on the preview (after changes from Vicent came in); #files on the files.
-    if (sid && (location.hash === "#preview" || location.hash === "#files")) {
-      const tab = location.hash === "#files" ? FILES_TAB : PREVIEW_TAB;
+    // /s/<name>#preview opens on the preview (after changes from Vicent came in).
+    if (sid && location.hash === "#preview") {
       history.replaceState(null, "", location.pathname + location.search);
-      setActive(tab);
+      setActive(PREVIEW_TAB);
     } else setActive(MAIN_TAB);
     if (!sid) return;
     let live = true;
@@ -447,8 +428,80 @@ function useShells(session: Session | undefined, onError: (m: string) => void): 
   return { shells, max, active: resolveTab(shells, active), setActive, open, close, busy, forget };
 }
 
+/**
+ * Main changed through the project's Files screen after this session
+ * started. Nothing in the session moves by itself: Bring in fetches main as
+ * github/<branch>, for the agent (or you) to merge.
+ */
+function MainNews({ session, onError }: { session: Session; onError: (m: string) => void }) {
+  const readOnly = useReadOnly();
+  const [news, setNews] = useState<Sent | null>(null);
+  const [brought, setBrought] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const id = session.id;
+  const check = useCallback(() => {
+    mainNews
+      .get(id)
+      .then((r) => setNews(r.news))
+      .catch(() => {});
+  }, [id]);
+  useEffect(check, [check]);
+  useFeedEvent("project.files", check);
+  if (readOnly || (!news && !brought)) return null;
+  return (
+    <div
+      className="mx-2 mb-1.5 flex flex-wrap items-center gap-2 rounded-[var(--r-md)] border border-[var(--line)] bg-[var(--surface)] px-3 py-2 text-[12.5px]"
+      role="status"
+    >
+      <Icon name="branch" size={14} className="shrink-0 text-[var(--wait)]" />
+      <span className="min-w-0 flex-1 text-[var(--t2)]">
+        {brought
+          ? `In the session as ${brought}. Ask the agent to merge it when it suits the work.`
+          : `${news?.to ?? "main"} has news from Files: ${news?.title ?? ""}`}
+      </span>
+      {brought ? (
+        <button type="button" className="icon-btn" aria-label="Close" onClick={() => setBrought(null)}>
+          <Icon name="x" size={13} />
+        </button>
+      ) : (
+        <>
+          <button
+            type="button"
+            className="btn sm"
+            disabled={busy}
+            title="Fetch it into the session; nothing of the session changes"
+            onClick={() => {
+              setBusy(true);
+              mainNews
+                .bring(id)
+                .then((r) => {
+                  setBrought(r.ref);
+                  setNews(null);
+                })
+                .catch((e: Error) => onError(e.message))
+                .finally(() => setBusy(false));
+            }}
+          >
+            {busy ? "Bringing in…" : "Bring into session"}
+          </button>
+          <button
+            type="button"
+            className="btn sm ghost"
+            onClick={() => {
+              setNews(null);
+              mainNews.dismiss(id).catch(() => {});
+            }}
+          >
+            Not now
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
 /** Tabs above the terminal: the CLI first, then the shells opened next to it. */
-function ShellTabs({ session, tabs, filesDirty }: { session: Session; tabs: ShellTabsState; filesDirty: boolean }) {
+function ShellTabs({ session, tabs }: { session: Session; tabs: ShellTabsState }) {
   const readOnly = useReadOnly();
   const tab = (id: string, label: string, icon: ReactNode, closable: boolean) => (
     <div
@@ -488,19 +541,6 @@ function ShellTabs({ session, tabs, filesDirty }: { session: Session; tabs: Shel
       {tab(MAIN_TAB, session.cli, <CliCube cli={session.cli} status={session.status} size={14} />, false)}
       {tabs.shells.map((id) => tab(id, shellLabel(id), <Icon name="term" size={14} />, true))}
       {tab(PREVIEW_TAB, "Preview", <Icon name="monitor" size={14} />, false)}
-      {tab(
-        FILES_TAB,
-        "Files",
-        filesDirty ? (
-          <span className="relative inline-flex">
-            <Icon name="file" size={14} />
-            <i className="absolute -top-0.5 -right-0.5 size-1.5 rounded-full bg-[var(--wait)]" aria-label="unsaved" />
-          </span>
-        ) : (
-          <Icon name="file" size={14} />
-        ),
-        false,
-      )}
       {!readOnly ? (
         <button
           type="button"

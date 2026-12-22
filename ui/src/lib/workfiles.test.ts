@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  draftLabel,
   envValues,
+  hasMarkers,
   isDirty,
   isEnvFile,
   languageOf,
@@ -37,7 +39,7 @@ describe("open file and the disk", () => {
     expect(r.version).toBe(file("theirs").version);
     expect(isDirty(r)).toBe(false);
     // Overwriting is a save: it clears the conflict.
-    const s = openReducer(o, { t: "saved", text: "mine", version: "v2", committable: false });
+    const s = openReducer(o, { t: "saved", text: "mine", version: "v2" });
     expect(s.conflict).toBeUndefined();
     expect(isDirty(s)).toBe(false);
   });
@@ -57,7 +59,7 @@ describe("open file and the disk", () => {
   it("stays dirty when typing went on during a save", () => {
     let o = openReducer(opened(file("a")), { t: "edit", text: "ab" });
     o = openReducer(o, { t: "edit", text: "abc" });
-    o = openReducer(o, { t: "saved", text: "ab", version: "v", committable: false });
+    o = openReducer(o, { t: "saved", text: "ab", version: "v" });
     expect(isDirty(o)).toBe(true);
   });
 });
@@ -112,5 +114,31 @@ describe("names and kinds", () => {
       { name: "App", dir: true, size: 0 },
     ]);
     expect(l.map((e) => e.name)).toEqual(["App", "src", "a2.ts", "a10.ts", "b.ts"]);
+  });
+});
+
+describe("conflicts and the draft", () => {
+  it("knows git's conflict markers", () => {
+    expect(hasMarkers("a\n<<<<<<< Updated upstream\nx\n=======\ny\n>>>>>>> Stashed changes\n")).toBe(true);
+    expect(hasMarkers("a <<<<<<< b\n")).toBe(false);
+  });
+
+  it("a conflicted file stays conflicted until saved without markers", () => {
+    let o = opened({ ...file("<<<<<<< a\nx\n=======\ny\n>>>>>>> b\n"), conflict: true });
+    expect(o.conflicted).toBe(true);
+    o = openReducer(o, { t: "saved", text: "<<<<<<< a\nx\n", version: "v1" });
+    expect(o.conflicted).toBe(true);
+    o = openReducer(o, { t: "saved", text: "x and y\n", version: "v2" });
+    expect(o.conflicted).toBe(false);
+  });
+
+  it("opens .env files from Brine's store, the rest from git", () => {
+    expect(opened({ ...file("A=1\n"), outside_git: true }).place).toBe("env");
+    expect(opened(file("x")).place).toBe("git");
+  });
+
+  it("labels the draft", () => {
+    expect(draftLabel(1)).toBe("1 change not sent");
+    expect(draftLabel(3)).toBe("3 changes not sent");
   });
 });
