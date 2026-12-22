@@ -3,6 +3,14 @@
 Brine's notable changes. Versions are tagged when a release is made; until then the next
 version is listed as unreleased.
 
+## Unreleased
+
+- **Chip: Brine's own agent could not write to a project's notes.** Chip answered "no project"
+  for a project no session had used with Chip yet: Brine now registers the project with Chip
+  first, as sessions do.
+- **The memory tools say Chip.** While Chip is on, the memory tools and Brine's instructions
+  say the notes are in Chip, so the agent no longer calls them Brine's memory.
+
 ## 0.9.0 (2026-12-22)
 
 - **Calling Brine, Calling Chip.** While a tool runs, Brine's chat shows who it calls:

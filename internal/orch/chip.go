@@ -20,6 +20,8 @@ type ChipMemory interface {
 	Active(ctx context.Context) bool
 	Call(ctx context.Context, p chip.Project, cli, tool string, args json.RawMessage) (string, error)
 	Raw(ctx context.Context, method, path string, body any) (string, error)
+	// Ensure registers a project with Chip (nothing when it is there).
+	Ensure(ctx context.Context, p chip.Project) error
 }
 
 func (o *Orchestrator) chipOn(ctx context.Context) bool { return o.Chip != nil && o.Chip.Active(ctx) }
@@ -79,6 +81,11 @@ func (o *Orchestrator) chipTool(ctx context.Context, c Caller, name string, args
 	if n := text("project"); n != "" {
 		p, err := o.memProject(ctx, mc, n)
 		if err != nil {
+			return "", err
+		}
+		// Chip learns a project when something first uses it there: a
+		// session's key does it, and so must Brine's own agent.
+		if err := o.Chip.Ensure(ctx, chip.Project{ID: p.ID, Name: p.Name}); err != nil {
 			return "", err
 		}
 		pid = p.ID

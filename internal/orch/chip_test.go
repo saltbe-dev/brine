@@ -40,6 +40,13 @@ func (f *fakeChip) Raw(_ context.Context, method, path string, body any) (string
 	return `{"from":"chip"}`, f.err
 }
 
+func (f *fakeChip) Ensure(_ context.Context, p chip.Project) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, fmt.Sprintf("ensure %s/%s", p.ID, p.Name))
+	return f.err
+}
+
 func (f *fakeChip) last() string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -96,6 +103,11 @@ func TestMemoryToolsGoToChip(t *testing.T) {
 	if got := fc.last(); !strings.HasPrefix(got, "raw GET /api/v1/memory?") || !strings.Contains(got, "q=routing+chi") {
 		t.Fatalf("search as %q", got)
 	}
+	// The project is registered with Chip first: Chip does not know a
+	// project nothing has used there yet.
+	if n := len(fc.calls); n < 2 || !strings.HasPrefix(fc.calls[n-2], "ensure ") || !strings.HasSuffix(fc.calls[n-2], "/web") {
+		t.Fatalf("project not registered first: %v", fc.calls)
+	}
 	if _, err := r.o.Call(ctx, ext, "memory_write", []byte(`{"note":"global"}`)); err != nil ||
 		!strings.Contains(fc.last(), `"author":"orchestrator"`) {
 		t.Fatalf("orchestrator write: %v %q", err, fc.last())
@@ -115,6 +127,31 @@ func TestMemoryToolsGoToChip(t *testing.T) {
 	for _, h := range hits {
 		if strings.Contains(h.Memory.Body, "Chip") || strings.Contains(h.Memory.Body, "lost") {
 			t.Fatalf("written to Brine's memory: %+v", h.Memory)
+		}
+	}
+}
+
+// While Chip is active the memory tools and the instructions say the notes
+// are in Chip.
+func TestMemoryToolsSayChip(t *testing.T) {
+	r := setup(t)
+	ctx := context.Background()
+	fc := &fakeChip{active: true}
+	r.o.Chip = fc
+	for _, tool := range r.o.memoryTools() {
+		if !strings.Contains(tool.Description, "in Chip") {
+			t.Fatalf("%s: %q", tool.Name, tool.Description)
+		}
+	}
+	if !strings.Contains(r.o.instructions(ctx), "in Chip") {
+		t.Fatal("instructions do not say Chip")
+	}
+	fc.active = false
+	withMemory(t, r)
+	_ = r.st.SetSetting(ctx, memory.SettingEnabled, "true")
+	for _, tool := range r.o.memoryTools() {
+		if strings.Contains(tool.Description, "in Chip") {
+			t.Fatalf("Chip off, %s still says Chip", tool.Name)
 		}
 	}
 }

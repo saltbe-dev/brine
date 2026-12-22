@@ -24,6 +24,9 @@ func (o *Orchestrator) memoryOn(ctx context.Context) bool {
 }
 
 func (o *Orchestrator) instructions(ctx context.Context) string {
+	if o.chipOn(ctx) {
+		return serverInstructions + memoryInstructions + chipNote
+	}
 	if o.memoryOn(ctx) {
 		return serverInstructions + memoryInstructions
 	}
@@ -36,7 +39,7 @@ func (o *Orchestrator) memoryTools() []Tool {
 		return nil
 	}
 	kinds := map[string]any{"type": "string", "enum": memory.Kinds}
-	return []Tool{
+	tools := []Tool{
 		{Name: "memory_search", Description: "Search what Brine remembers: notes about what was done, decided and fixed, written by every CLI and the user. " +
 			"Use it before you debug an error (pass the error text: the same error from any project is found, with the fix and the session that made it) " +
 			"and before you decide something that affects a whole project (look for an earlier decision). Results say why they matched.",
@@ -73,7 +76,17 @@ func (o *Orchestrator) memoryTools() []Tool {
 				"all":     map[string]any{"type": "boolean", "description": "Forget everything Brine remembers"},
 			}), run: o.viaChip("memory_forget", o.memoryForget)},
 	}
+	if o.chipOn(context.Background()) {
+		for i := range tools {
+			tools[i].Description += chipNote
+		}
+	}
+	return tools
 }
+
+// chipNote says where the notes are while Chip is active, so an agent asked
+// about its memory says Chip and not Brine.
+const chipNote = " The notes are in Chip, Saltbe's memory for agents (turned on in Brine's Settings), not in Brine's own memory."
 
 // memCaller is who calls a memory tool, as memory sees it.
 type memCaller struct {

@@ -271,6 +271,13 @@ func (s *Service) Raw(ctx context.Context, method, path string, body any) (strin
 	return out, err
 }
 
+// Ensure registers a project with Chip (Client.EnsureProject).
+func (s *Service) Ensure(ctx context.Context, p Project) error {
+	err := s.Client().EnsureProject(ctx, p)
+	s.Note(err)
+	return err
+}
+
 // VaultWanted reports whether Brine keeps the account's notes: Chip is
 // active, and the account has Chip without Chip Cloud (whose notes are in
 // Chip's cloud).
