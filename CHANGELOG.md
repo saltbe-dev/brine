@@ -3,6 +3,15 @@
 Brine's notable changes. Versions are tagged when a release is made; until then the next
 version is listed as unreleased.
 
+## Unreleased
+
+- **Open in Vicent** leaves dependencies and build output out both ways, whatever the
+  project's `.gitignore` says: `node_modules/`, `.vite/`, `.next/`, `.nuxt/`, `.svelte-kit/`,
+  `.astro/`, `dist/`, `build/`, `.turbo/`, `.cache/`, `.parcel-cache/` and `coverage/`, at any
+  depth, no longer go to Vicent, and Vicent's changes there are not reviewed, counted or
+  brought into the session. A project without a `.gitignore` sent its whole `node_modules`,
+  and a Vite cache file came back as a change.
+
 ## 0.8.0 (2026-12-21)
 
 - **Open in Vicent.** A session's preview has **Open in Vicent**: the site's screens open in

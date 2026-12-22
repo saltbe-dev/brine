@@ -398,3 +398,51 @@ func TestBridgeCommitHoldsOnlyVicent(t *testing.T) {
 		t.Errorf("head moved or not applied: %q", r2.read("page.css"))
 	}
 }
+
+// A project with no .gitignore after npm install: node_modules and build
+// output neither go to Vicent nor come back, at any depth.
+func TestBridgeLeavesBuildOut(t *testing.T) {
+	ctx := context.Background()
+	r := newRepo(t)
+	r.write("index.html", "<p>hi</p>\n")
+	r.git("add", "-A")
+	r.git("commit", "-q", "-m", "one")
+	meta := "node_modules/.vite/deps/_metadata.json"
+	r.write(meta, "{\"hash\":\"a\"}\n")
+	r.write("node_modules/x/index.js", "x\n")
+	r.write("web/node_modules/y.js", "y\n")
+	r.write("dist/out.js", "out\n")
+	r.write("app/.next/cache.json", "{}\n")
+	r.write("src/builder.js", "keep\n")
+	ws := bridgetest.Local(t, r.dir, nil)
+	s, err := ws.Snapshot(ctx, link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := receive(t, s)
+	if got := v.files(); !slices.Equal(got, []string{"index.html", "src/builder.js"}) {
+		t.Fatalf("went to Vicent: %q", got)
+	}
+	// Vicent installs and builds too, with nothing to ignore it.
+	head := v.commit(map[string]string{"index.html": "<p>hello</p>\n", meta: "{\"hash\":\"b\"}\n",
+		"node_modules/z.js": "z\n", "dist/out.js": "new\n"})
+	if err := ws.Fetch(ctx, link, s.Base, head, v.bundle()); err != nil {
+		t.Fatal(err)
+	}
+	rv, err := ws.Review(ctx, s.Base, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rv.Diff.Total != 1 || len(rv.Diff.Files) != 1 || rv.Diff.Files[0].Path != "index.html" {
+		t.Fatalf("review: %d files %+v", rv.Diff.Total, rv.Diff.Files)
+	}
+	if _, err := ws.Apply(ctx, s.Base, head, "Design from Vicent"); err != nil {
+		t.Fatal(err)
+	}
+	if r.read("index.html") != "<p>hello</p>\n" || r.read(meta) != "{\"hash\":\"a\"}\n" || r.read("node_modules/z.js") != "<none>" || r.read("dist/out.js") != "out\n" {
+		t.Fatalf("came back: %q %q %q", r.read(meta), r.read("node_modules/z.js"), r.read("dist/out.js"))
+	}
+	if got := r.git("show", "--name-only", "--format=", "HEAD"); got != "index.html" {
+		t.Errorf("the commit holds %q", got)
+	}
+}

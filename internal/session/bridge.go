@@ -80,20 +80,39 @@ trap 'rm -rf "$t"' EXIT
 // pathspecs; their examples do.
 const envFiles = `':(glob).env' ':(glob).env.*' ':(glob)**/.env' ':(glob)**/.env.*' ':(glob).envrc' ':(glob)**/.envrc'`
 
+// buildDirs never go to Vicent and never come back from it, at any depth,
+// whatever the project's .gitignore says: dependencies and build output
+// (Vicent runs its own install). .git is never in a tree to begin with.
+var buildDirs = []string{"node_modules", ".vite", ".next", ".nuxt", ".svelte-kit", ".astro",
+	"dist", "build", ".turbo", ".cache", ".parcel-cache", "coverage"}
+
+// buildFiles are buildDirs as git pathspecs; notBuild, everything else.
+var buildFiles, notBuild = buildSpecs("glob"), ". " + buildSpecs("exclude,glob")
+
+func buildSpecs(magic string) string {
+	specs := make([]string, len(buildDirs))
+	for i, d := range buildDirs {
+		specs[i] = fmt.Sprintf("':(%s)**/%s/**'", magic, d)
+	}
+	return strings.Join(specs, " ")
+}
+
 const envKeep = `(^|/)\.env\.(example|sample|template|dist|defaults)$`
 
 // snapshotScript: $1 the clone, $2 the link, $3 the cap in bytes. A commit
 // of the work tree as it is (tracked, changed and new files git does not
 // ignore), without parents: Vicent gets the files, not the history. Prints
 // "ok <commit> <size>" then the bundle, or "toolarge <size>".
-const snapshotScript = `set -e
+var snapshotScript = `set -e
 cd "$1"
 ` + bridgeGit + `
 if [ -f "$gd/index" ]; then cp -p "$gd/index" "$t/index"; fi # -p: its time, for git to see racily clean files
 export GIT_INDEX_FILE="$t/index"
-g add -A
+g add -A -- ` + notBuild + `
 g ls-files -z -- ` + envFiles + ` | { grep -zvE '` + envKeep + `' || true; } > "$t/env"
 g update-index -z --force-remove --stdin < "$t/env"
+g ls-files -z -- ` + buildFiles + ` > "$t/build"
+g update-index -z --force-remove --stdin < "$t/build"
 tree=$(g write-tree)
 c=$(g -c user.name=Brine -c user.email=brine@localhost commit-tree "$tree" -m "The session's files, for Vicent")
 g update-ref "refs/brine/vicent/$2/base" "$c"
@@ -210,14 +229,19 @@ func (w Workspace) Fetch(ctx context.Context, link, base, head string, bundle []
 // prepareScript is shared by the review and the apply scripts. With $base
 // and $theirs set, it makes:
 //   - $theirs_tree: theirs without what Vicent keeps for itself (a new
-//     vicent.json or .vicent/) or .env files it added;
+//     vicent.json or .vicent/) or .env files it added, and with buildFiles
+//     as they were in the base (whatever Vicent did to them);
 //   - $ours: a tree of the work tree as it is now (throwaway index $t/ours);
 //   - $merged: the three-way merge of the two against the base, and the
 //     conflicted paths in $t/conflicts.
-const prepareScript = `GIT_INDEX_FILE="$t/theirs" g read-tree "$theirs"
+var prepareScript = `GIT_INDEX_FILE="$t/theirs" g read-tree "$theirs"
 g diff --no-ext-diff --name-only --no-renames --diff-filter=A -z "$base" "$theirs" -- \
   ':(glob)vicent.json' ':(glob)**/vicent.json' ':(glob).vicent/**' ':(glob)**/.vicent/**' ` + envFiles + ` > "$t/own"
 GIT_INDEX_FILE="$t/theirs" g update-index -z --force-remove --stdin < "$t/own"
+GIT_INDEX_FILE="$t/theirs" g ls-files -z -- ` + buildFiles + ` > "$t/build"
+GIT_INDEX_FILE="$t/theirs" g update-index -z --force-remove --stdin < "$t/build"
+GIT_INDEX_FILE="$t/base" g read-tree "$base"
+GIT_INDEX_FILE="$t/base" g ls-files -s -z -- ` + buildFiles + ` | GIT_INDEX_FILE="$t/theirs" g update-index -z --index-info
 theirs_tree=$(GIT_INDEX_FILE="$t/theirs" g write-tree)
 if [ -f "$gd/index" ]; then cp -p "$gd/index" "$t/ours"; fi
 GIT_INDEX_FILE="$t/ours" g add -A
@@ -323,7 +347,7 @@ func pathList(nul string) []string {
 // there become unstaged). When the two cannot be told apart, nothing is
 // committed ("uncommitted <theirs tree>"). Hooks never run: the commit is
 // made with commit-tree. Prints "ok <commit> <theirs tree>", or "same".
-const applyScript = `set -e
+var applyScript = `set -e
 cd "$1"
 ` + bridgeGit + `
 base="$2"; theirs="$3"
