@@ -3,7 +3,7 @@
 Brine's notable changes. Versions are tagged when a release is made; until then the next
 version is listed as unreleased.
 
-## Unreleased
+## 0.10.0 (2026-12-22)
 
 - **Sessions use Chip's memory.** Coding sessions never had the memory tools: only Brine's
   agent reached Brine's MCP endpoint. Now every session's CLI (Claude Code, Codex, Gemini
