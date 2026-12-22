@@ -161,3 +161,58 @@ func TestBrineIsTheVault(t *testing.T) {
 	cancel()
 	<-done
 }
+
+// A Chip server older than this Brine's vault protocol: the vault stops,
+// the card says so, and it tries again only after OldServerRetry.
+func TestVaultWaitsForAnOlderChip(t *testing.T) {
+	var polls atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != chipvault.PollPath {
+			_, _ = w.Write([]byte(`{"enabled":true,"vault":"online"}`))
+			return
+		}
+		polls.Add(1)
+		w.WriteHeader(409)
+		_, _ = w.Write([]byte(`{"error":"proto","message":"this chip-vault is newer than Chip"}`))
+	}))
+	t.Cleanup(srv.Close)
+	acc := &lockedAccount{p: saltbe.Profile{Email: "a@example.test", Scopes: []string{"chip"}}}
+	acc.products("chip")
+	s := &Service{Server: srv.URL, Account: acc, Settings: &lockedSettings{m: map[string]string{}},
+		Secrets: &vaultMem{m: map[string]string{}}, VaultDir: filepath.Join(t.TempDir(), "chip-vault")}
+	_ = s.SetWanted(ctx, true)
+	old := OldServerRetry
+	OldServerRetry = time.Hour
+	t.Cleanup(func() { OldServerRetry = old })
+
+	rctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go s.RunVault(rctx, 10*time.Millisecond)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if v := s.Status(ctx).Vault; v != nil && v.State == "old-server" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("never old-server: %+v", s.Status(ctx).Vault)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	n := polls.Load()
+	time.Sleep(80 * time.Millisecond)
+	if polls.Load() != n {
+		t.Fatal("polled again in a loop after the server was too old")
+	}
+	// After OldServerRetry it tries once more.
+	s.vmu.Lock()
+	s.vstopAt = time.Now().Add(-2 * time.Hour)
+	s.vmu.Unlock()
+	s.Wake()
+	deadline = time.Now().Add(5 * time.Second)
+	for polls.Load() == n {
+		if time.Now().After(deadline) {
+			t.Fatal("never tried again after OldServerRetry")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}

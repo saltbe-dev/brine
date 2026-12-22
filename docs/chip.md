@@ -65,6 +65,9 @@ Chip's server. Brine keeps them, so nobody installs `chip-vault`:
 - One computer keeps an account's notes at a time. Another one (another Brine, or a
   `chip-vault`) takes over: this Brine stops and the card says so. Stop using Chip and use it
   again to take them back. With Brine as the vault, `chip-vault` is not needed.
+- Each poll says which protocol version the vault speaks (`proto`, 1 today; missing means
+  1). A Chip server older than that answers 409 `proto`: the vault stops, the card says Chip
+  will work after its update, and Brine tries again an hour later.
 - Turning Chip off, signing out, or losing the product stops the vault; the sealed files stay
   on disk.
 

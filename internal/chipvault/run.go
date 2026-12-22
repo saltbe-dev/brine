@@ -27,6 +27,9 @@ var (
 	ErrReplaced = errors.New("another computer took over this account's notes")
 	// ErrCloud: the account keeps its notes in Chip's cloud.
 	ErrCloud = errors.New("this account keeps its notes in Chip's cloud")
+	// ErrOldServer: Chip's server does not speak this vault's protocol
+	// yet; it will once it is updated.
+	ErrOldServer = errors.New("Chip's server is older than this Brine: it will work after its update")
 )
 
 // CheckServer accepts https, and http only to this computer.
@@ -155,8 +158,9 @@ func (r *Runner) client() *http.Client {
 	}
 }
 
-// Run polls until ctx ends, another vault takes over (ErrReplaced) or the
-// account keeps its notes in the cloud (ErrCloud). Errors in between are
+// Run polls until ctx ends, another vault takes over (ErrReplaced), the
+// account keeps its notes in the cloud (ErrCloud) or Chip's server is older
+// than this vault's protocol (ErrOldServer). Errors in between are
 // retried, waiting longer each time (up to a minute; five after a refusal).
 func (r *Runner) Run(ctx context.Context) error {
 	if err := CheckServer(r.Server); err != nil {
@@ -176,7 +180,7 @@ func (r *Runner) Run(ctx context.Context) error {
 	backoff := first
 	connected := false
 	for {
-		batch, err := r.poll(ctx, hc, Poll{Vault: r.VaultID, Session: session, Replies: replies})
+		batch, err := r.poll(ctx, hc, Poll{Vault: r.VaultID, Session: session, Replies: replies, Proto: Version})
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -185,6 +189,9 @@ func (r *Runner) Run(ctx context.Context) error {
 			if errors.As(err, &he) && he.code == http.StatusConflict {
 				if he.kind == "cloud" {
 					return ErrCloud
+				}
+				if he.kind == "proto" {
+					return ErrOldServer
 				}
 				return ErrReplaced
 			}

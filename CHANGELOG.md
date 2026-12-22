@@ -5,6 +5,13 @@ version is listed as unreleased.
 
 ## Unreleased
 
+- **Calling Brine, Calling Chip.** While a tool runs, Brine's chat shows who it calls:
+  Brine's mascot, or Chip's for the memory tools while Chip is on, with three waving dots.
+  The chevron opens the call's details. With reduced motion the mascots and dots stay still.
+  Chip's mascot also marks the Chip card in Settings.
+- **Chip's vault protocol version.** Brine sends the protocol version its vault speaks. When
+  Chip's server is older than that, the Chip card says it will work after Chip's update,
+  and Brine tries again an hour later instead of in a loop.
 - **Brine keeps Chip's notes.** With Chip (not Chip Cloud), Brine is the vault: it keeps
   the account's notes on this computer, sealed by Chip's server, so `chip-vault` is not
   needed. Brine never has the key and cannot read them. See [docs/chip.md](docs/chip.md).

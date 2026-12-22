@@ -22,6 +22,7 @@ type fakeChip struct {
 	tokens  []string
 	replies []Reply
 	vaults  map[string]bool
+	protos  []int
 }
 
 func (f *fakeChip) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -41,6 +42,7 @@ func (f *fakeChip) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.vaults = map[string]bool{}
 	}
 	f.vaults[p.Vault] = true
+	f.protos = append(f.protos, p.Proto)
 	f.replies = append(f.replies, p.Replies...)
 	if f.fails > 0 {
 		f.fails--
@@ -138,6 +140,28 @@ func TestRunStopsWhenTheNotesAreInTheCloud(t *testing.T) {
 	r := runner(t, f, func(context.Context) (string, error) { return "at", nil })
 	if err := r.Run(context.Background()); !errors.Is(err, ErrCloud) {
 		t.Fatal(err)
+	}
+}
+
+// Every poll says which protocol the vault speaks, and a server too old for
+// it stops the vault (it is not retried in a loop).
+func TestRunSendsItsProtocolAndStopsOnAnOlderServer(t *testing.T) {
+	f := &fakeChip{batches: [][]Request{{{ID: 1, Op: OpManifest}}}, final: http.StatusConflict, kind: "proto"}
+	r := runner(t, f, func(context.Context) (string, error) { return "at", nil })
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := r.Run(ctx); !errors.Is(err, ErrOldServer) {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.protos) != 2 {
+		t.Fatal("polled again after the server refused the protocol:", len(f.protos))
+	}
+	for _, p := range f.protos {
+		if p != Version {
+			t.Fatal("a poll without the protocol version:", f.protos)
+		}
 	}
 }
 

@@ -73,7 +73,8 @@ type Service struct {
 	vrun    *chipvault.Runner
 	vcancel context.CancelFunc
 	vdone   chan struct{}
-	vstop   string // "replaced" or "cloud": why the vault stopped
+	vstop   string // "replaced", "cloud" or "old-server": why the vault stopped
+	vstopAt time.Time
 	wake    chan struct{}
 }
 
@@ -158,11 +159,16 @@ type Status struct {
 	Vault *VaultStatus `json:"vault,omitempty"`
 }
 
+// OldServerRetry is how long a vault waits before trying a Chip server that
+// was too old for it again.
+var OldServerRetry = time.Hour
+
 // VaultStatus is Brine as the vault: its state, never what it keeps.
 type VaultStatus struct {
 	// State is "connected", "connecting", "replaced" (another computer
-	// took the notes over) or "cloud" (the account keeps them in Chip's
-	// cloud).
+	// took the notes over), "cloud" (the account keeps them in Chip's
+	// cloud) or "old-server" (Chip's server is older than this Brine's
+	// vault: it tries again every OldServerRetry).
 	State    string    `json:"state"`
 	LastSync time.Time `json:"last_sync,omitzero"`
 	// Size is what the sealed notes take on disk, in bytes.
@@ -317,6 +323,11 @@ func (s *Service) RunVault(ctx context.Context, every time.Duration) {
 func (s *Service) syncVault(ctx context.Context) {
 	want := s.VaultWanted(ctx)
 	s.vmu.Lock()
+	// Chip's server updates itself: a vault it was too old for tries again
+	// after a while, not in a loop.
+	if s.vstop == "old-server" && time.Since(s.vstopAt) > OldServerRetry {
+		s.vstop = ""
+	}
 	running, stopped := s.vrun != nil, s.vstop != ""
 	s.vmu.Unlock()
 	switch {
@@ -358,7 +369,10 @@ func (s *Service) startVault(ctx context.Context) error {
 				s.vstop = "replaced"
 			case errors.Is(err, chipvault.ErrCloud):
 				s.vstop = "cloud"
+			case errors.Is(err, chipvault.ErrOldServer):
+				s.vstop = "old-server"
 			}
+			s.vstopAt = time.Now()
 		}
 		s.vmu.Unlock()
 		if s.Log != nil && err != nil && !errors.Is(err, context.Canceled) {

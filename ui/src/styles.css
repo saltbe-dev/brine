@@ -205,10 +205,6 @@ body {
   .c-red {
     color: var(--danger);
   }
-  /* Chip's own color, for its mark. */
-  .c-chip {
-    color: #8b7cf6;
-  }
   .trunc {
     overflow: hidden;
     text-overflow: ellipsis;
@@ -2092,10 +2088,116 @@ body {
   border-right-color: transparent;
   animation: spin var(--dur-spin) linear infinite;
 }
+/* ── Mascots: "Calling Brine…" / "Calling Chip…" (components/mascot.tsx) ── */
+.mascot {
+  --mascot-size: 22px;
+  --mascot-rgb: 45 212 191;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: calc(var(--mascot-size) * 1.75);
+  height: calc(var(--mascot-size) * 1.75);
+  border-radius: 999px;
+  background: radial-gradient(
+    closest-side,
+    rgb(var(--mascot-rgb) / 0.16),
+    rgb(var(--mascot-rgb) / 0.04) 70%,
+    transparent
+  );
+  box-shadow:
+    inset 0 0 0 1px rgb(var(--mascot-rgb) / 0.12),
+    0 0 14px rgb(var(--mascot-rgb) / 0.18);
+}
+.mascot-chip {
+  --mascot-rgb: 139 124 246;
+}
+.mascot-body {
+  display: inline-flex;
+  width: var(--mascot-size);
+  height: var(--mascot-size);
+  filter: drop-shadow(0 1px 3px rgb(var(--mascot-rgb) / 0.45));
+}
+.mascot-brine .mascot-body {
+  transform: rotate(-8deg);
+}
+.mascot.busy {
+  animation: mascot-glow 2.8s var(--ease-in-out) infinite;
+}
+.mascot-brine.busy .mascot-body {
+  animation: mascot-bob-brine 2.4s var(--ease-in-out) infinite;
+}
+.mascot-chip.busy .mascot-body {
+  animation: mascot-bob-chip 2.2s var(--ease-in-out) infinite;
+}
+.calling {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 4px 0 0;
+  color: var(--t3);
+  font-size: 13.5px;
+  text-align: left;
+  border-radius: 999px;
+  animation: view-in var(--dur-fast) var(--ease-out) both;
+}
+button.calling:hover .calling-chev {
+  color: var(--t2);
+}
+.calling-dots {
+  display: inline-flex;
+  gap: 3px;
+  margin-left: -6px;
+  align-self: flex-end;
+  padding-bottom: 14px;
+}
+.calling-dots i {
+  width: 4px;
+  height: 4px;
+  border-radius: 99px;
+  background: rgb(var(--calling-rgb, 45 212 191));
+  animation: calling-wave 1.4s var(--ease-in-out) infinite;
+}
+.calling-chip {
+  --calling-rgb: 139 124 246;
+}
+.calling-dots i:nth-child(1) {
+  opacity: 0.3;
+}
+.calling-dots i:nth-child(2) {
+  opacity: 0.55;
+  animation-delay: 0.16s;
+}
+.calling-dots i:nth-child(3) {
+  animation-delay: 0.32s;
+}
+.calling-chev {
+  color: var(--t4);
+  transition:
+    transform var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+.calling-chev.open {
+  transform: rotate(90deg);
+}
+/* Less motion: the mascot rests and the dots stay as they are. */
+.mascot.still,
+.mascot.still .mascot-body,
+.calling.still,
+.calling.still .calling-dots i {
+  animation: none;
+}
 .tool-subject {
   font: 11px/1 var(--mono);
   color: var(--t4);
   max-width: 45%;
+}
+.tool-calling .tool-body {
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  margin-top: 2px;
 }
 .tool-body {
   border-top: 1px solid var(--line);

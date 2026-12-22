@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, type ChipStatus, type ChipVault } from "../lib/api";
 import { useFeedEvent } from "../lib/feed";
 import { Icon } from "./icons";
+import { Mascot } from "./mascot";
 
 /** What the Chip card says, from the status. */
 export type ChipState =
@@ -13,6 +14,7 @@ export type ChipState =
   | "vault-offline"
   | "vault-connecting"
   | "replaced"
+  | "old-server"
   | "unreachable"
   | "checking";
 
@@ -22,6 +24,7 @@ export function chipState(st: ChipStatus): ChipState {
   if (!st.scope) return "grant";
   if (!st.has_chip) return "no-chip";
   if (st.vault?.state === "replaced") return "replaced";
+  if (st.vault?.state === "old-server") return "old-server";
   const h = st.health;
   if (!h) return "checking";
   if (!h.reachable) return "unreachable";
@@ -44,6 +47,7 @@ function VaultLine({ v }: { v: ChipVault }) {
     connecting: "Connecting to Chip…",
     replaced: "Another computer took over this account's notes.",
     cloud: "This account keeps its notes in Chip's cloud.",
+    "old-server": "Waiting for Chip's update.",
   };
   return (
     <p className="sub mt-3 text-[12px]" aria-label="Notes on this computer">
@@ -79,6 +83,8 @@ export function ChipView({
     "vault-connecting": "On: Brine is connecting to Chip to keep your notes here. Until then sessions have no memory.",
     replaced:
       "Another computer took over this account's notes. Stop using Chip and use it again to keep them here instead.",
+    "old-server":
+      "Chip's server is older than this Brine: it will work after its update. Until then sessions have no memory.",
     unreachable: "Chip's server cannot be reached right now. Until then sessions have no memory.",
     checking: "On: checking Chip…",
   };
@@ -86,14 +92,13 @@ export function ChipView({
     state === "vault-offline" ||
     state === "vault-connecting" ||
     state === "replaced" ||
+    state === "old-server" ||
     state === "unreachable" ||
     state === "no-chip";
   return (
     <section className="card p-5" aria-label="Chip">
       <div className="flex flex-wrap items-center gap-3">
-        <span className="c-chip">
-          <Icon name="chip" size={22} />
-        </span>
+        <Mascot who="chip" size={22} busy={state === "online"} />
         <div className="min-w-0 flex-1">
           <p className="h3">Chip</p>
           <p className={warn ? "sub c-wait" : "sub"} role="status">
@@ -174,4 +179,19 @@ export function ChipPanel({
       .finally(() => setBusy(false));
   };
   return <ChipView st={st} busy={busy} readOnly={readOnly} onToggle={toggle} onSignIn={onSignIn} />;
+}
+
+/** Whether Brine uses Chip now (turned on, and the account has it). */
+export function useChipActive(): boolean {
+  const [active, setActive] = useState(false);
+  const load = useCallback(() => {
+    api
+      .chip()
+      .then((st) => setActive(st.active))
+      .catch(() => setActive(false));
+  }, []);
+  useEffect(load, [load]);
+  useFeedEvent("chip.changed", load);
+  useFeedEvent("saltbe.changed", load);
+  return active;
 }

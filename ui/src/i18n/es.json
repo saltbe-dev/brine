@@ -604,7 +604,6 @@
   "Brine starts and watches your coding sessions, hands them instructions, and tells you what changed. It doesn't write code itself: the sessions do.": "Brine inicia y supervisa tus sesiones de programación, les da instrucciones y te cuenta qué cambió. No escribe código: eso lo hacen las sesiones.",
   "Connect Claude Code, Codex, Gemini CLI or Antigravity so Brine can answer.": "Conecta Claude Code, Codex, Gemini CLI o Antigravity para que Brine pueda responder.",
   "Open Accounts": "Abrir Cuentas",
-  "Brine is working": "Brine está trabajando",
   "Retry": "Reintentar",
   "Looking at the projects": "Revisando los proyectos",
   "Looked at the projects": "Revisó los proyectos",
@@ -1375,10 +1374,10 @@
   "{0} reached its usage limit, so Vicent stopped. When it works again is not known.": "{0} alcanzó su límite de uso, así que Vicent se detuvo. No se sabe cuándo vuelve a funcionar.",
   "{0} reached its usage limit, so Vicent stopped. It works again {1}.": "{0} alcanzó su límite de uso, así que Vicent se detuvo. Vuelve a funcionar {1}.",
   "The app's settings": "Los ajustes de la app",
-  "{0} \u00b7 1 file": "{0} · 1 archivo",
+  "{0} · 1 file": "{0} · 1 archivo",
   "Brought into {0}, uncommitted: 1 file changed in the work tree.": "Traído a {0}, sin commit: 1 archivo cambió en el árbol de trabajo.",
   "Brought into {0}: one commit with 1 file.": "Traído a {0}: un commit con 1 archivo.",
-  "For {0} \u00b7 1 file. Nothing enters the session's code before you accept.": "Para {0} · 1 archivo. Nada entra en el código de la sesión antes de que aceptes.",
+  "For {0} · 1 file. Nothing enters the session's code before you accept.": "Para {0} · 1 archivo. Nada entra en el código de la sesión antes de que aceptes.",
   "Hide {0}": "Ocultar {0}",
   "Show {0}": "Mostrar {0}",
   "Hide the value": "Ocultar el valor",
@@ -1524,5 +1523,9 @@
   "Notes kept on this computer, sealed: Brine cannot read them. {0} {1} on disk": "Notas guardadas en este ordenador, selladas: Brine no puede leerlas. {0} {1} en disco",
   "· last sync": "· última sincronización",
   "On: Brine is connecting to Chip to keep your notes here. Until then sessions have no memory.": "Activado: Brine se está conectando con Chip para guardar tus notas aquí. Hasta entonces, las sesiones no tienen memoria.",
-  "Another computer took over this account's notes. Stop using Chip and use it again to keep them here instead.": "Otro ordenador se hizo cargo de las notas de esta cuenta. Deja de usar Chip y vuelve a usarlo para guardarlas aquí."
+  "Another computer took over this account's notes. Stop using Chip and use it again to keep them here instead.": "Otro ordenador se hizo cargo de las notas de esta cuenta. Deja de usar Chip y vuelve a usarlo para guardarlas aquí.",
+  "Calling Brine": "Llamando a Brine",
+  "Calling Chip": "Llamando a Chip",
+  "Waiting for Chip's update.": "Esperando la actualización de Chip.",
+  "Chip's server is older than this Brine: it will work after its update. Until then sessions have no memory.": "El servidor de Chip es más antiguo que este Brine: funcionará después de su actualización. Hasta entonces las sesiones no tienen memoria."
 }

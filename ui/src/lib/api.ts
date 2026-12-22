@@ -288,7 +288,7 @@ export interface ChipStatus {
 
 /** Brine as Chip's vault: its state, never what it keeps. */
 export interface ChipVault {
-  state: "connected" | "connecting" | "replaced" | "cloud";
+  state: "connected" | "connecting" | "replaced" | "cloud" | "old-server";
   last_sync?: string;
   /** Bytes the sealed notes take on disk. */
   size: number;

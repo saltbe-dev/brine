@@ -37,6 +37,7 @@ describe("chipState", () => {
     expect(chipState({ ...here, health: { reachable: true, vault: "offline" } })).toBe("vault-connecting");
     expect(chipState({ ...here, vault: { state: "replaced", size: 10 } })).toBe("replaced");
     expect(chipState({ ...here, vault: { state: "connected", size: 10 } })).toBe("online");
+    expect(chipState({ ...here, vault: { state: "old-server", size: 10 } })).toBe("old-server");
   });
 });
 
@@ -68,6 +69,20 @@ describe("ChipView", () => {
     const html = view({ ...base, vault: { state: "replaced", size: 0 } });
     expect(html).toContain("Another computer took over this account&#x27;s notes. Stop using Chip");
     expect(html).not.toContain("chip-vault is offline");
+  });
+  it("waits for Chip's update when its server is older than this Brine", () => {
+    const html = view({
+      ...base,
+      health: { reachable: true, vault: "offline" },
+      vault: { state: "old-server", size: 0 },
+    });
+    expect(html).toContain("Chip&#x27;s server is older than this Brine: it will work after its update. Until then");
+    expect(html).toContain("c-wait");
+    expect(html).not.toContain("Brine is connecting to Chip");
+  });
+  it("shows Chip's mascot, moving only while Chip is on", () => {
+    expect(view(base)).toMatch(/class="mascot mascot-chip busy"[^>]*data-who="chip"/);
+    expect(view({ ...base, enabled: false, active: false })).toMatch(/class="mascot mascot-chip"[^>]*data-who="chip"/);
   });
   it("does not blame chip-vault while Brine is connecting", () => {
     const html = view({

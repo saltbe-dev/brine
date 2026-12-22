@@ -49,7 +49,12 @@ type Poll struct {
 	// assume what it last sent arrived.
 	Session string  `json:"session"`
 	Replies []Reply `json:"replies,omitempty"`
+	// Proto is the protocol version the vault speaks; missing means 1.
+	Proto int `json:"proto,omitempty"`
 }
+
+// Version is the protocol version this vault speaks.
+const Version = 1
 
 // Batch is the server's answer to a poll: the next requests (none after
 // the wait).

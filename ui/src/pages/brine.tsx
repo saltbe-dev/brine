@@ -36,6 +36,8 @@ import { InlineApprovals, ModeSwitch } from "../components/agent";
 import { AutopilotSummary, PlanPanel, StopAutopilot } from "../components/autopilot";
 import { CopyLabel, copyTitle } from "../components/copy";
 import { Icon } from "../components/icons";
+import { useChipActive } from "../components/chip";
+import { Calling, callee } from "../components/mascot";
 import { useCopy } from "../lib/use-copy";
 import { BetaTag, LocalModelPicker } from "../components/local-ai";
 import { MenuButton } from "../components/menu";
@@ -318,6 +320,7 @@ export function ChatView({
   const cli: ChatCLI | "" = chat.thread?.cli ?? (pick || ov?.default || "");
   const connected = ov?.clis.filter((c) => c.connected) ?? [];
   const scroller = useRef<HTMLDivElement>(null);
+  const chipOn = useChipActive();
   const stick = useRef(true);
 
   const last = chat.messages[chat.messages.length - 1];
@@ -419,6 +422,7 @@ export function ChatView({
                 <BrineReply
                   key={m.id}
                   m={m}
+                  chipOn={chipOn}
                   movedTo={movedTo(chat.messages, i)}
                   clis={ov?.clis ?? []}
                   onContinue={i === chat.messages.length - 1 && !readOnly ? goOn : undefined}
@@ -586,6 +590,7 @@ function movedTo(messages: ChatMessage[], i: number): ChatCLI | undefined {
 function BrineReply({
   m,
   live,
+  chipOn,
   movedTo,
   clis,
   onContinue,
@@ -593,6 +598,8 @@ function BrineReply({
 }: {
   m: ChatMessage;
   live: boolean;
+  /** Brine uses Chip now: its memory tools show Chip's mascot. */
+  chipOn: boolean;
   movedTo?: ChatCLI;
   clis: ChatOverview["clis"];
   onContinue?: (cli: ChatCLI, model?: string) => Promise<void>;
@@ -602,7 +609,10 @@ function BrineReply({
     for (let i = m.parts.length - 1; i >= 0; i--) if (m.parts[i]!.type === "text") return i;
     return -1;
   }, [m.parts]);
-  const waiting = live && (m.parts.length === 0 || m.parts[m.parts.length - 1]!.type === "tool");
+  const last = m.parts[m.parts.length - 1];
+  const waiting = live && (m.parts.length === 0 || last!.type === "tool");
+  // A running call already shows who it calls: no second indicator under it.
+  const calling = waiting && !(last?.type === "tool" && last.status === "running");
   return (
     <div className="chat-brine">
       <span className={cn("brine-avatar", live && "busy")} aria-hidden>
@@ -612,18 +622,12 @@ function BrineReply({
         {movedTo ? <p className="label">Continued with {CLI_NAME[movedTo]}</p> : null}
         {m.parts.map((p, i) =>
           p.type === "tool" ? (
-            <ToolCard key={p.id || i} p={p} />
+            <ToolCard key={p.id || i} p={p} chipOn={chipOn} />
           ) : (
             <Markdown key={i} src={p.text ?? ""} caret={live && i === lastText && !waiting} />
           ),
         )}
-        {waiting ? (
-          <span className="typing" role="status" aria-label="Brine is working">
-            <i />
-            <i />
-            <i />
-          </span>
-        ) : null}
+        {calling ? <Calling who="brine" /> : null}
         {live && m.retry && m.cli ? (
           <p className="label" role="status">
             {m.retry.max
@@ -687,42 +691,50 @@ function toolSubject(input: string | undefined): string {
   return input.length > 40 ? input.slice(0, 40) + "…" : input;
 }
 
-function ToolCard({ p }: { p: ChatPart }) {
+function ToolCard({ p, chipOn }: { p: ChatPart; chipOn: boolean }) {
   const [open, setOpen] = useState(false);
   const words = TOOL_WORDS[p.name ?? ""];
-  const label = words ? words[p.status === "running" ? 0 : 1] : (p.name ?? "tool");
+  if (p.status === "running")
+    return (
+      <div className="tool-calling">
+        <Calling
+          who={callee(p.name, chipOn)}
+          title={words ? words[0] : p.name}
+          open={open}
+          onToggle={() => setOpen(!open)}
+        />
+        {open ? <ToolBody p={p} /> : null}
+      </div>
+    );
+  const label = words ? words[1] : (p.name ?? "tool");
   const subject = toolSubject(p.input);
   return (
     <div className={cn("tool-card", p.status)}>
       <button type="button" className="tool-head" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className="tool-state" aria-hidden>
-          {p.status === "running" ? (
-            <i className="spin" />
-          ) : p.status === "error" ? (
-            <Icon name="x" size={11} />
-          ) : (
-            <Icon name="check" size={11} />
-          )}
+          {p.status === "error" ? <Icon name="x" size={11} /> : <Icon name="check" size={11} />}
         </span>
-        <span className="trunc">
-          {label}
-          {p.status === "running" ? "…" : ""}
-        </span>
+        <span className="trunc">{label}</span>
         {subject ? <span className="tool-subject trunc">{subject}</span> : null}
         <span className="flex-1" />
         <Icon name="chev-d" size={13} className={cn("shrink-0 transition-transform", open && "rotate-180")} />
       </button>
-      {open ? (
-        <div className="tool-body">
-          <p className="label">{p.name}</p>
-          {p.input ? <pre>{p.input}</pre> : null}
-          {p.output ? (
-            <>
-              <p className="label mt-2">{p.status === "error" ? "Error" : "Result"}</p>
-              <pre>{p.output}</pre>
-            </>
-          ) : null}
-        </div>
+      {open ? <ToolBody p={p} /> : null}
+    </div>
+  );
+}
+
+/** A call's name, input and result. */
+function ToolBody({ p }: { p: ChatPart }) {
+  return (
+    <div className="tool-body">
+      <p className="label">{p.name}</p>
+      {p.input ? <pre>{p.input}</pre> : null}
+      {p.output ? (
+        <>
+          <p className="label mt-2">{p.status === "error" ? "Error" : "Result"}</p>
+          <pre>{p.output}</pre>
+        </>
       ) : null}
     </div>
   );
