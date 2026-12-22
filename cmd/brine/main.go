@@ -357,6 +357,13 @@ func up(args []string) error {
 		}
 		return x.Name, true
 	}
+	tokens.MemorySession = func(ctx context.Context, id string) (string, bool) {
+		x, err := m.Get(ctx, id)
+		if err != nil || x.Status == store.StatusDeleted || x.Status == store.StatusTrashed || m.IsAgent(ctx, x) {
+			return "", false
+		}
+		return x.Name, true
+	}
 	gate := &orch.Gate{St: st, Pub: hub}
 	// The optional Saltbe account. BRINE_SALTBE_URL names another auth
 	// service (the OpenID Connect issuer), or "off" for no account at all.
@@ -426,8 +433,15 @@ func up(args []string) error {
 		Publisher: tasks.OrchPublisher{P: publisher, Remember: func(ctx context.Context, id, url string) { _ = m.SetPRURL(ctx, id, url) }},
 		Memory:    taskMemory{sw: mem, chip: chipSvc, m: m, log: log}}
 	go scheduler.Run(ctx, 2*time.Second)
+	sessionMemory := taskMemory{sw: mem, chip: chipSvc, m: m, log: log}
 	orchestrator := &orch.Orchestrator{M: m, Gate: gate, Version: version, DataDir: data, Publisher: publisher, Log: log, Tasks: scheduler, Memory: mem,
-		Chip: chipSvc}
+		Chip: chipSvc, SessionBrief: func(ctx context.Context, id string) string {
+			x, err := m.Get(ctx, id)
+			if err != nil {
+				return ""
+			}
+			return sessionMemory.SessionBrief(ctx, x)
+		}}
 	// Local AI (beta): Ollama on this computer, called only when asked.
 	hw := hwinfo.New()
 	localAI := &localai.Service{St: st, Log: log, Publish: func(typ string, d any) { hub.Publish(typ, d) },
@@ -487,6 +501,9 @@ func up(args []string) error {
 			}
 		}
 		m.SetAgent(session.AgentConfig{MCPURL: cu, Token: tokens.Agent, HostLoopback: loopback, HostSocket: sockDir})
+		// Coding sessions: the memory tools only (Chip's while it is on),
+		// and the project's brief as their CLI starts.
+		m.SetMemory(session.MemoryConfig{Token: tokens.Memory, On: sessionMemory.MemoryOn, Brief: sessionMemory.SessionBrief})
 		// Local AI (beta): sessions with a local model reach it only through
 		// the /llm/ proxy on this same endpoint (internal/llmproxy).
 		m.SetLocal(session.LocalConfig{URL: strings.TrimSuffix(cu, "/mcp") + llmproxy.Prefix, Token: tokens.LLM,

@@ -345,7 +345,7 @@ func (m *Manager) ChatSecrets(ctx context.Context, x store.Session, cli string) 
 // LauncherProtocol is the protocol of brine-launch the daemon needs in
 // Brine's machine (`brine-launch protocol`; older launchers have no such
 // command: 0). Must match cmd/brine-launch.
-const LauncherProtocol = 2
+const LauncherProtocol = 3
 
 // launcherProtocol asks the launcher in container name for its protocol.
 func (m *Manager) launcherProtocol(ctx context.Context, name string) (int, error) {

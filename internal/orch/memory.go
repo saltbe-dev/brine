@@ -33,6 +33,35 @@ func (o *Orchestrator) instructions(ctx context.Context) string {
 	return serverInstructions
 }
 
+// sessionMemoryInstructions are a coding session's MCP instructions: only
+// the memory tools are there.
+const sessionMemoryInstructions = "Brine's memory for this project: notes earlier sessions (of every CLI) wrote about what was done, decided and fixed. " +
+	"Before you debug an error or explore the code to answer a question, call memory_search first: it is cheaper than reading files again. " +
+	"When you learn something worth keeping for later sessions, call memory_write."
+
+// callerInstructions are the MCP instructions for c: a coding session sees
+// only its memory.
+func (o *Orchestrator) callerInstructions(ctx context.Context, c Caller) string {
+	if !c.MemoryOnly {
+		return o.instructions(ctx)
+	}
+	if !o.memoryOn(ctx) {
+		return "Brine's memory is off: this server has no tools now."
+	}
+	out := sessionMemoryInstructions
+	if o.chipOn(ctx) {
+		out += chipNote
+	}
+	if o.SessionBrief != nil {
+		if x, err := o.M.Get(ctx, c.Self); err == nil && x.CLI == "antigravity" {
+			if b := o.SessionBrief(ctx, c.Self); b != "" {
+				out += "\n\nWhat is remembered about this project, from earlier sessions:\n" + b
+			}
+		}
+	}
+	return out
+}
+
 // memoryTools are listed only when memory is on.
 func (o *Orchestrator) memoryTools() []Tool {
 	if !o.memoryOn(context.Background()) {

@@ -83,8 +83,11 @@ type Manager struct {
 	takeMu sync.Mutex
 	taken  map[string]bool
 
-	agent AgentConfig
-	local LocalConfig
+	agent  AgentConfig
+	local  LocalConfig
+	memory MemoryConfig
+	// briefed: sessions whose CLI got the brief as it started (memory.go).
+	briefed sync.Map
 
 	remote remotes
 
@@ -470,6 +473,13 @@ func (m *Manager) spec(x store.Session) env.Spec {
 		sp.HostSocket = m.agent.HostSocket
 		sp.Env["BRINE_MCP_URL"] = m.agent.MCPURL
 	}
+	if m.memoryReach(context.Background(), x) {
+		// Only to reach Brine's MCP endpoint, for the memory tools; the
+		// token comes on stdin. Never HostLoopback (memoryReach).
+		sp.HostGateway = m.agent.HostSocket == ""
+		sp.HostSocket = m.agent.HostSocket
+		sp.Env["BRINE_MCP_URL"] = m.agent.MCPURL
+	}
 	if x.CLI == CLILocal && m.LocalEnabled() {
 		// Only to reach Brine's /llm/ proxy; the token comes on stdin. Never
 		// HostLoopback: LocalReady refuses local sessions that need it.
@@ -497,6 +507,12 @@ func (m *Manager) launch(ctx context.Context, x store.Session) error {
 			l.Secrets = map[string]string{}
 		}
 		l.Secrets["BRINE_MCP_TOKEN"] = m.agent.Token(x.ID)
+	}
+	if !m.IsAgent(ctx, x) {
+		if l.Secrets == nil {
+			l.Secrets = map[string]string{}
+		}
+		maps.Copy(l.Secrets, m.memoryLaunch(ctx, x))
 	}
 	if x.CLI == CLILocal {
 		if err := m.LocalReady(); err != nil {

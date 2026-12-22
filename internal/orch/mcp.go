@@ -28,6 +28,9 @@ type Tokens struct {
 	St  *store.Store
 	// AgentSession reports whether id is a live Brine agent session.
 	AgentSession func(ctx context.Context, id string) (name string, ok bool)
+	// MemorySession reports whether id is a live coding session (not
+	// Brine's agent), whose CLI may use the memory tools.
+	MemorySession func(ctx context.Context, id string) (name string, ok bool)
 }
 
 const settingTokenGen = "mcp.token_generation"
@@ -83,6 +86,12 @@ func (t *Tokens) Agent(sessionID string) string {
 	return "brine_agent_" + sessionID + "_" + t.mac("agent:"+sessionID)
 }
 
+// Memory returns a coding session's token for the memory tools only. It has
+// its own label, so it never works as an agent's token.
+func (t *Tokens) Memory(sessionID string) string {
+	return "brine_mem_" + sessionID + "_" + t.mac("mem:"+sessionID)
+}
+
 // LLM returns a session's token for Brine's /llm/ proxy (local AI, beta).
 // It is derived from the session id with its own label, so it never works
 // as an MCP token, and an MCP token never works for the proxy.
@@ -129,6 +138,19 @@ func (t *Tokens) Check(ctx context.Context, tok string) (Caller, bool) {
 		}
 		if name, ok := t.AgentSession(ctx, id); ok {
 			return Caller{Actor: "agent:" + name, Self: id}, true
+		}
+	}
+	if rest, ok := strings.CutPrefix(tok, "brine_mem_"); ok {
+		i := strings.LastIndexByte(rest, '_')
+		if i <= 0 {
+			return Caller{}, false
+		}
+		id := rest[:i]
+		if !eq(tok, t.Memory(id)) || t.MemorySession == nil {
+			return Caller{}, false
+		}
+		if name, ok := t.MemorySession(ctx, id); ok {
+			return Caller{Actor: "session:" + name, Self: id, MemoryOnly: true}, true
 		}
 	}
 	return Caller{}, false
@@ -246,11 +268,18 @@ func (o *Orchestrator) rpc(ctx context.Context, c Caller, req rpcReq) (any, *rpc
 			"protocolVersion": v,
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
 			"serverInfo":      map[string]any{"name": "brine", "title": "Saltbe Brine", "version": o.Version},
-			"instructions":    o.instructions(ctx),
+			"instructions":    o.callerInstructions(ctx, c),
 		}, nil
 	case "ping":
 		return map[string]any{}, nil
 	case "tools/list":
+		if c.MemoryOnly {
+			tools := o.memoryTools()
+			if tools == nil {
+				tools = []Tool{} // memory is off: nothing to list
+			}
+			return map[string]any{"tools": tools}, nil
+		}
 		return map[string]any{"tools": o.Tools()}, nil
 	case "tools/call":
 		var p struct {

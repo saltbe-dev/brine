@@ -40,6 +40,11 @@ type Orchestrator struct {
 	// Vicent carries a session's site to Vicent and back (internal/vicent);
 	// nil hides its tools.
 	Vicent *vicent.Bridge
+	// SessionBrief is a coding session's project brief ("" for none), for
+	// the CLIs that take it only from the MCP instructions (antigravity).
+	// The others get it in their instructions as they start
+	// (session.MemoryConfig).
+	SessionBrief func(ctx context.Context, sessionID string) string
 
 	noticeMu sync.Mutex
 }
@@ -68,6 +73,9 @@ type TaskRequest struct {
 type Caller struct {
 	Actor string // for the audit log
 	Self  string // the agent's own session id ("" for external callers)
+	// MemoryOnly: a coding session's CLI (a memory token, Tokens.Memory),
+	// which sees and may call only the memory tools, for its own project.
+	MemoryOnly bool
 }
 
 // Tool is one MCP tool.
@@ -267,6 +275,20 @@ func (o *Orchestrator) Call(ctx context.Context, c Caller, name string, args jso
 // CallContent runs a tool: its text, and a picture for the tools that
 // answer with one.
 func (o *Orchestrator) CallContent(ctx context.Context, c Caller, name string, args json.RawMessage) (string, []byte, error) {
+	if c.MemoryOnly {
+		// A coding session: its project's memory, nothing else (and none of
+		// the notices meant for Brine's agent).
+		for _, t := range o.memoryTools() {
+			if t.Name == name {
+				if len(args) == 0 || string(args) == "null" {
+					args = json.RawMessage("{}")
+				}
+				out, err := t.run(ctx, c, args)
+				return out, nil, err
+			}
+		}
+		return "", nil, fmt.Errorf("unknown tool %q", name)
+	}
 	for _, t := range o.Tools() {
 		if t.Name == name {
 			if len(args) == 0 || string(args) == "null" {

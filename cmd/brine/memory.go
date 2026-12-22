@@ -25,6 +25,9 @@ type taskMemory struct {
 // project is a task's project as Chip knows it.
 func (tm taskMemory) project(ctx context.Context, id string) chip.Project {
 	p := chip.Project{ID: id, Name: id}
+	if tm.m == nil {
+		return p
+	}
 	if sp, err := tm.m.Store().Project(ctx, id); err == nil {
 		p.Name = sp.Name
 	}
@@ -34,6 +37,9 @@ func (tm taskMemory) project(ctx context.Context, id string) chip.Project {
 // files are the paths a task's session changed.
 func (tm taskMemory) files(ctx context.Context, t store.Task) []string {
 	var out []string
+	if tm.m == nil {
+		return nil
+	}
 	if d, err := tm.m.Diff(ctx, t.SessionID); err == nil {
 		for _, f := range d.Files {
 			out = append(out, f.Path)
@@ -111,6 +117,9 @@ func (tm taskMemory) TaskDiscarded(ctx context.Context, t store.Task) {
 
 // TaskBrief is the project's brief when the brief is on for it.
 func (tm taskMemory) TaskBrief(ctx context.Context, t store.Task, sessionID string) string {
+	if tm.m != nil && tm.m.Briefed(sessionID) {
+		return "" // its CLI has it in its instructions already
+	}
 	if tm.chip.Active(ctx) {
 		b, err := tm.chip.Client().Brief(ctx, tm.project(ctx, t.ProjectID))
 		tm.chip.Note(err)
@@ -134,6 +143,44 @@ func (tm taskMemory) TaskBrief(ctx context.Context, t store.Task, sessionID stri
 	b, err := st.UseBrief(ctx, t.ProjectID, name)
 	if err != nil {
 		tm.warn("memory: the brief", err, t)
+		return ""
+	}
+	return b.Text
+}
+
+// MemoryOn reports whether coding sessions have memory now: Chip while it
+// is active, else Brine's own when it is on.
+func (tm taskMemory) MemoryOn(ctx context.Context) bool {
+	return tm.chip.Active(ctx) || tm.sw.Enabled(ctx)
+}
+
+// SessionBrief is a coding session's project brief as its CLI starts: from
+// Chip while it is active (never from Brine's memory then, even when Chip
+// cannot be reached), else Brine's own when its brief is on.
+func (tm taskMemory) SessionBrief(ctx context.Context, x store.Session) string {
+	if tm.chip.Active(ctx) {
+		b, err := tm.chip.Client().Brief(ctx, tm.project(ctx, x.ProjectID))
+		tm.chip.Note(err)
+		if err != nil {
+			if tm.log != nil {
+				tm.log.Warn("chip: the brief", "session", x.ID, "err", err)
+			}
+			return ""
+		}
+		return b
+	}
+	if !tm.sw.Enabled(ctx) || !tm.sw.BriefOn(ctx, x.ProjectID) {
+		return ""
+	}
+	st, err := tm.sw.Store(ctx)
+	if err != nil || st == nil {
+		return ""
+	}
+	b, err := st.UseBrief(ctx, x.ProjectID, x.Name)
+	if err != nil {
+		if tm.log != nil {
+			tm.log.Warn("memory: the brief", "session", x.ID, "err", err)
+		}
 		return ""
 	}
 	return b.Text

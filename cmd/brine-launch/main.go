@@ -47,7 +47,10 @@ import (
 //	1  chat --file (attachments), chat --cli local --llm-url --model
 //	2  chat --cli antigravity; Codex may use Brine's tools in the chat
 //	   app start takes OPENAI_API_KEY and GEMINI_API_KEY (Vicent's CLIs)
-const protocol = 2
+//	3  start takes BRINE_MCP_TOKEN and BRINE_MEMORY_BRIEF for a coding
+//	   session (memory.go); a session whose launcher is older starts
+//	   without memory (session.MemoryLauncherProtocol)
+const protocol = 3
 
 const (
 	tmuxConf = "/etc/brine/tmux.conf"
@@ -75,7 +78,8 @@ var secretNames = map[string]bool{
 	"GEMINI_API_KEY":            true,
 	"GOOGLE_API_KEY":            true,
 	"GOOGLE_GENAI_USE_VERTEXAI": true,
-	"BRINE_MCP_TOKEN":           true, // the Brine agent's own token (agent.go)
+	"BRINE_MCP_TOKEN":           true, // the Brine agent's own token (agent.go), or a session's memory token (memory.go)
+	"BRINE_MEMORY_BRIEF":        true, // a session's project brief, base64 (memory.go): not a secret, never in the CLI's environment
 	"BRINE_LLM_TOKEN":           true, // a local session's proxy token (local.go)
 }
 
@@ -240,11 +244,15 @@ func startCmd(args []string) error {
 		argv = append([]string{"brine-keyring"}, argv...)
 	}
 	addBrowserMCP()
-	if url := os.Getenv("BRINE_MCP_URL"); url != "" {
+	brief := takeBrief(secrets)
+	// The Brine agent, or a coding session while memory is on: both come
+	// with a token (without one, the CLI would show a server it cannot use).
+	if url := os.Getenv("BRINE_MCP_URL"); url != "" && secrets["BRINE_MCP_TOKEN"] != "" {
 		argv = withMCP(kind, url, argv)
 	} else {
 		argv = trustWorkspace(kind, argv)
 	}
+	argv = withBrief(kind, brief, argv)
 	if *full {
 		argv = fullAccess(kind, argv)
 	}
