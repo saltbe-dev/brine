@@ -1572,5 +1572,7 @@
   "Your Chip subscription ended. Until {0} you can export your notes here. Your agents use Brine's own memory.": "Tu suscripción a Chip terminó. Hasta el {0} puedes exportar tus notas aquí. Tus agentes usan la memoria de Brine.",
   "Subscribe again": "Suscribirme de nuevo",
   "Chip ended for this account: the notes stay here, sealed, until it has Chip again.": "Chip terminó para esta cuenta: las notas se quedan aquí, selladas, hasta que vuelva a tener Chip.",
-  "Your Chip subscription ended. Until {0} you can export your notes, in the Chip tab. Sessions use Brine's own memory.": "Tu suscripción a Chip terminó. Hasta el {0} puedes exportar tus notas, en la pestaña Chip. Las sesiones usan la memoria de Brine."
+  "Your Chip subscription ended. Until {0} you can export your notes, in the Chip tab. Sessions use Brine's own memory.": "Tu suscripción a Chip terminó. Hasta el {0} puedes exportar tus notas, en la pestaña Chip. Las sesiones usan la memoria de Brine.",
+  "Updating a project from GitHub": "Actualizando un proyecto desde GitHub",
+  "Updated a project from GitHub": "Actualizó un proyecto desde GitHub"
 }

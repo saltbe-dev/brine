@@ -243,6 +243,13 @@ func (p *Publisher) Push(ctx context.Context, x store.Session, plan PublishPlan)
 	return fmt.Sprintf("Pushed %s to %s on %s.\n%s\n%s", x.Branch, plan.To, plan.Repo, scanOK(out), lastLines(rest, 6)), nil
 }
 
+// ErrWorkflowScope is GitHub refusing a push that changes a file in
+// .github/workflows: the GitHub sign-in was made without the workflow
+// permission (before Brine asked for it).
+var ErrWorkflowScope = errors.New("GitHub refused the push: it changes files in .github/workflows, and Brine's GitHub sign-in " +
+	"does not have the workflow permission. Nothing was pushed. The user reconnects GitHub in Settings → Accounts (Brine asks " +
+	"for that permission now), then publish again. Do not move, delete or rewrite the workflow files to get around it")
+
 // ErrSecrets is the push refused because the secret scan found something.
 var ErrSecrets = errors.New("secret scan found possible secrets; nothing was pushed")
 
@@ -284,6 +291,9 @@ func scanOK(out string) string {
 
 // pushError explains a failed push from git's output.
 func pushError(out, to string) error {
+	if strings.Contains(out, "without `workflow` scope") || strings.Contains(out, "without 'workflow' scope") {
+		return ErrWorkflowScope
+	}
 	if strings.Contains(out, "non-fast-forward") || strings.Contains(out, "[rejected]") {
 		return fmt.Errorf("the remote branch %s has commits the session does not have; Brine never force-pushes. Pull them into the session first, or push another branch", to)
 	}

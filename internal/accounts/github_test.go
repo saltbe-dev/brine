@@ -138,3 +138,16 @@ func TestSeveralGitHubAccounts(t *testing.T) {
 		t.Fatalf("launch: %+v", l)
 	}
 }
+
+// Brine's GitHub sign-in asks for the workflow permission, or GitHub
+// refuses every push that touches .github/workflows.
+func TestGitHubSignInAsksForWorkflows(t *testing.T) {
+	p, ok := find(GitHubID)
+	if !ok {
+		t.Fatal("no GitHub provider")
+	}
+	cmd := strings.Join(p.loginCmd, " ")
+	if !strings.Contains(cmd, "--scopes workflow") {
+		t.Fatalf("login: %s", cmd)
+	}
+}

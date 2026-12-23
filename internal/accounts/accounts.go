@@ -105,7 +105,11 @@ var providers = []provider{
 	},
 	{
 		id: "github", name: "GitHub", methods: []string{MethodDevice},
-		loginCmd: []string{"gh", "auth", "login", "--hostname", "github.com", "--git-protocol", "https", "--web", "--skip-ssh-key"},
+		// --scopes workflow on top of gh's own (repo, read:org, gist):
+		// without it GitHub refuses any push that touches
+		// .github/workflows, which most repositories have.
+		loginCmd: []string{"gh", "auth", "login", "--hostname", "github.com", "--git-protocol", "https", "--web", "--skip-ssh-key",
+			"--scopes", "workflow"},
 		// No prompts: gh's questions wait behind a terminal colour query
 		// (OSC 11) that the web terminal never answers, so Enter is lost and
 		// the sign-in hangs. Without them gh prints the code and the link

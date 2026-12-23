@@ -105,7 +105,7 @@ Connect them in **Settings → Accounts**:
 | Codex       | ChatGPT (device code), or an OpenAI API key                                     |
 | Gemini CLI  | a Gemini API key                                                                |
 | Antigravity | Google, in the sign-in terminal (`agy login --no-browser`), or a Gemini API key |
-| GitHub      | `gh auth login`, to list and clone your repositories and open pull requests     |
+| GitHub      | `gh auth login` (with the `workflow` permission), to clone, push and open PRs   |
 
 More than one GitHub account can be connected (**Add account** on the GitHub card, or
 `brine accounts add github`). One is the default; each project can use another, chosen in its

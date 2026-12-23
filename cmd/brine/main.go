@@ -435,7 +435,8 @@ func up(args []string) error {
 	go scheduler.Run(ctx, 2*time.Second)
 	sessionMemory := taskMemory{sw: mem, chip: chipSvc, m: m, log: log}
 	orchestrator := &orch.Orchestrator{M: m, Gate: gate, Version: version, DataDir: data, Publisher: publisher, Log: log, Tasks: scheduler, Memory: mem,
-		Chip: chipSvc, SessionBrief: func(ctx context.Context, id string) string {
+		Repos: githubRepos,
+		Chip:  chipSvc, SessionBrief: func(ctx context.Context, id string) string {
 			x, err := m.Get(ctx, id)
 			if err != nil {
 				return ""
@@ -566,6 +567,7 @@ func up(args []string) error {
 	repoWatch := &watch.Watcher{St: st, Log: log, ReadRemote: githubRepos.ListHeads,
 		Publish: func(typ string, d any) { hub.Publish(typ, d) }}
 	go repoWatch.Run(ctx, 30*time.Second)
+	orchestrator.ProjectUpdated = repoWatch.Updated
 
 	apiSrv := &api.Server{M: m, Hub: hub, Info: info, Version: version, Image: *image, Listen: *listen, Log: log,
 		Auth: auth, VaultWhere: vlt.Where, DataDir: data, Accounts: accts,

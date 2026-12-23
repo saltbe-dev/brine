@@ -37,3 +37,13 @@ func TestScanResult(t *testing.T) {
 		}
 	}
 }
+
+// GitHub refusing workflow files is said plainly, with the fix: reconnect
+// GitHub, never move the workflows away.
+func TestPushErrorWorkflowScope(t *testing.T) {
+	out := "! [remote rejected] brine/x -> brine/x (refusing to allow an OAuth App to create or update workflow `.github/workflows/ci.yml` without `workflow` scope)"
+	err := pushError(out, "brine/x")
+	if !errors.Is(err, ErrWorkflowScope) || !strings.Contains(err.Error(), "Settings → Accounts") || !strings.Contains(err.Error(), "Do not move") {
+		t.Fatalf("workflow scope: %v", err)
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -45,8 +46,19 @@ type Orchestrator struct {
 	// The others get it in their instructions as they start
 	// (session.MemoryConfig).
 	SessionBrief func(ctx context.Context, sessionID string) string
+	// Repos brings a project's folder up to date with its GitHub
+	// repository (GitHubRepos.UpdateProject); nil hides update_project.
+	Repos ProjectUpdater
+	// ProjectUpdated is told when a project's folder caught up (the repo
+	// watcher); nil: nobody.
+	ProjectUpdated func(projectID string)
 
 	noticeMu sync.Mutex
+}
+
+// ProjectUpdater is the part of GitHubRepos that update_project uses.
+type ProjectUpdater interface {
+	UpdateProject(ctx context.Context, project, dir, how string) (ProjectUpdate, error)
 }
 
 // TaskQueue is the part of the task scheduler the MCP tools use.
@@ -146,7 +158,16 @@ func (o *Orchestrator) Tools() []Tool {
 			InputSchema: obj(map[string]any{"session": sess}, "session"), run: o.trashSession},
 		{Name: "publish_branch", Description: "Push a session's commits to the project's GitHub repository, on the session's branch (or `to`). Needs the GitHub sign-in in Brine. Never force-pushes.",
 			InputSchema: obj(map[string]any{"session": sess, "to": str("Target branch (default: the session's own branch)"), "step": step}, "session"), run: o.publishBranch},
-		{Name: "host_exec", Description: "Run a shell command on the computer running Brine (outside any container). Always needs the user's approval. Prefer sessions for coding.",
+		{Name: "update_project", Description: "Bring a project's folder up to date with its GitHub repository, with Brine's GitHub sign-in " +
+			"(private repositories too). Use it when the user says they pushed or changed the repository. New sessions and tasks start " +
+			"from the new code; running sessions keep their own copies (start a new one to see it). A folder with commits of its own " +
+			"is not changed unless diverged says how; uncommitted changes are never touched.",
+			InputSchema: obj(map[string]any{
+				"project":  str("Project name"),
+				"diverged": map[string]any{"type": "string", "enum": []string{"merge", "remote"}, "description": "Only when the folder has commits the remote does not: merge the remote's into them, or move to the remote's (the folder's commits are kept on a backup branch)"},
+			}, "project"), run: o.updateProject},
+		{Name: "host_exec", Description: "Run a shell command on the computer running Brine (outside any container). Always needs the user's approval. Prefer sessions for coding. " +
+			"Not for git with GitHub: this computer's git may have no GitHub credentials; use update_project and publish_branch, which use Brine's GitHub sign-in.",
 			InputSchema: obj(map[string]any{
 				"command":         str("Shell command (sh -c)"),
 				"project":         str("Run in this project's folder (default: the home folder)"),
@@ -173,6 +194,9 @@ func (o *Orchestrator) Tools() []Tool {
 				"session": str("The session doing it"),
 				"note":    str("A short note, e.g. why it is blocked"),
 			}, "step"), run: o.updateStep},
+	}
+	if o.Repos == nil {
+		tools = slices.DeleteFunc(tools, func(t Tool) bool { return t.Name == "update_project" })
 	}
 	tools = append(tools, o.taskTools()...)
 	tools = append(tools, o.vicentTools()...)
@@ -792,6 +816,59 @@ func (o *Orchestrator) publishBranch(ctx context.Context, c Caller, args json.Ra
 			return "", err
 		}
 		return res, nil
+	})
+}
+
+func (o *Orchestrator) updateProject(ctx context.Context, c Caller, args json.RawMessage) (string, error) {
+	var a struct {
+		Project  string `json:"project"`
+		Diverged string `json:"diverged"`
+	}
+	if err := decode(args, &a); err != nil {
+		return "", err
+	}
+	if o.Repos == nil {
+		return "", errors.New("updating projects is not available")
+	}
+	if a.Diverged != DivergedAsk && a.Diverged != DivergedMerge && a.Diverged != DivergedRemote {
+		return "", errors.New(`diverged is "merge" or "remote"`)
+	}
+	p, err := o.M.Store().Project(ctx, a.Project)
+	if err != nil {
+		return "", fmt.Errorf("no project %q", a.Project)
+	}
+	risk, summary := RiskChange, "Update "+p.Name+" from its GitHub repository"
+	if a.Diverged == DivergedRemote {
+		// The folder's own commits leave its branch (kept on a backup).
+		risk, summary = RiskAlways, summary+", moving its branch to the remote's (its own commits go to a backup branch)"
+	} else if a.Diverged == DivergedMerge {
+		summary += ", merging the remote's commits into its own"
+	}
+	r := Request{Action: "update_project", Target: p.Name, Risk: risk, Args: a, Summary: summary}
+	return o.gated(ctx, c, r, func(string, *store.AuditEntry) (string, error) {
+		// Not stopped halfway by the caller going away.
+		uctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 16*time.Minute)
+		defer cancel()
+		u, err := o.Repos.UpdateProject(uctx, p.ID, p.HostPath, a.Diverged)
+		var d *DivergedError
+		if errors.As(err, &d) && len(d.Conflicts) == 0 {
+			return "", fmt.Errorf("%w. Ask the user whether to merge the remote's commits into the folder's or to move to the remote's, then call again with diverged", err)
+		}
+		if err != nil {
+			return "", err
+		}
+		if o.ProjectUpdated != nil {
+			o.ProjectUpdated(p.ID)
+		}
+		if u.Commits == 0 {
+			return fmt.Sprintf("%s is up to date with GitHub (%s).", p.Name, u.Branch), nil
+		}
+		out := fmt.Sprintf("Updated %s: %d new commits on %s (%.7s → %.7s). New sessions start from it; running ones keep their copies.",
+			p.Name, u.Commits, u.Branch, u.Old, u.New)
+		if u.Backup != "" {
+			out += " The folder's own commits are kept on " + u.Backup + "."
+		}
+		return out, nil
 	})
 }
 

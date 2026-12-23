@@ -3,6 +3,18 @@
 Brine's notable changes. Versions are tagged when a release is made; until then the next
 version is listed as unreleased.
 
+## Unreleased
+
+- **GitHub: pushing workflows.** Brine's GitHub sign-in now asks for the `workflow` permission
+  too. Without it GitHub refused any push that changed `.github/workflows`, and Brine's agent
+  worked around it by moving the workflow files away. Reconnect GitHub in Settings → Accounts
+  once to get the permission; until then such a push says so plainly, and says not to move the
+  workflows.
+- **Brine's agent updates projects from GitHub.** The new `update_project` tool brings a
+  project's folder up to date with its repository through Brine's GitHub sign-in, private
+  repositories included, as the Update button does. Before, the agent tried `git fetch` on the
+  computer, whose git has no GitHub credentials.
+
 ## 0.11.0 (2026-12-22)
 
 - **30 days to export after Chip ends.** When the Saltbe account loses Chip, Chip lets it
