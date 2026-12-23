@@ -38,9 +38,9 @@ token goes to Brine's vault and reaches only Gunter, on `brine-launch`'s stdin.
 Nothing is downloaded before someone clicks **Install**. Brine installs only a version in
 `gunter.Pins` (version → `gunter_linux_<arch>` → SHA-256): the tag's `SHA256SUMS` must match
 the download and the pin must match both. The file must be a 64-bit Linux executable for the
-CPU (256 MiB at most); it is renamed into `<data>/apps/gunter/`. **`Pins` is empty for now**:
-until a release is pinned the tab says there is nothing to install. `BRINE_GUNTER_BIN` runs a
-binary of one's own instead (not installed nor updated by Brine).
+CPU (256 MiB at most); it is renamed into `<data>/apps/gunter/`. Gunter's repository is private
+for now, so the download uses Brine's GitHub sign-in, from an account that can read it.
+`BRINE_GUNTER_BIN` runs a binary of one's own instead (not installed nor updated by Brine).
 
 ## The container
 
