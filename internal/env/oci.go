@@ -289,12 +289,20 @@ func (o *OCI) Remove(ctx context.Context, name string) error {
 	return o.simple(ctx, "remove", time.Minute, "rm", "-f", "-v", name)
 }
 
+// labelFormat is the `ps --format` template for one label. Podman 4 has only
+// .Labels, a map; Podman 6 made .Labels a string and has .Label, like Docker.
+// The template picks at run time: the branch not taken is never evaluated.
+func labelFormat(name string, podman bool) string {
+	label := `{{.Label "` + name + `"}}`
+	if !podman {
+		return label
+	}
+	return `{{if eq (printf "%T" .Labels) "string"}}` + label + `{{else}}{{index .Labels "` + name + `"}}{{end}}`
+}
+
 // List returns Brine's containers only (label filter, then name check).
 func (o *OCI) List(ctx context.Context) ([]Container, error) {
-	format := `{{.Names}}	{{.State}}	{{.Label "` + LabelSession + `"}}	{{.Label "` + LabelInstance + `"}}`
-	if o.podman {
-		format = `{{.Names}}	{{.State}}	{{index .Labels "` + LabelSession + `"}}	{{index .Labels "` + LabelInstance + `"}}`
-	}
+	format := "{{.Names}}\t{{.State}}\t" + labelFormat(LabelSession, o.podman) + "\t" + labelFormat(LabelInstance, o.podman)
 	r, err := o.call(ctx, 30*time.Second, "ps", "-a", "--filter", "label="+LabelKey+"=1", "--format", format)
 	if err != nil {
 		return nil, err

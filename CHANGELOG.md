@@ -3,6 +3,12 @@
 Brine's notable changes. Versions are tagged when a release is made; until then the next
 version is listed as unreleased.
 
+## 0.13.1 (2026-12-23)
+
+- **Podman 6.** Brine could not list its containers there ("cannot index slice/array with type
+  string"), so Vicent and Gunter did not start and sessions were not checked after a restart.
+  Podman 4 and 5 work as before.
+
 ## 0.13.0 (2026-12-23)
 
 - **Gunter tab.** Gunter, Saltbe's MCP firewall and security audits, can run in a container
