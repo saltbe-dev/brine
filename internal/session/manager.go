@@ -86,6 +86,7 @@ type Manager struct {
 	agent  AgentConfig
 	local  LocalConfig
 	memory MemoryConfig
+	gunter GunterConfig
 	// briefed: sessions whose CLI got the brief as it started (memory.go).
 	briefed sync.Map
 
@@ -329,7 +330,7 @@ func (m *Manager) reserve(ctx context.Context, req CreateRequest) (store.Session
 	id := newID("s-")
 	now := time.Now()
 	createdBy := req.CreatedBy
-	if createdBy != "orchestrator" && createdBy != CreatedByTask {
+	if createdBy != "orchestrator" && createdBy != CreatedByTask && createdBy != CreatedByGunter {
 		createdBy = "user"
 	}
 	x = store.Session{
@@ -513,6 +514,7 @@ func (m *Manager) launch(ctx context.Context, x store.Session) error {
 			l.Secrets = map[string]string{}
 		}
 		maps.Copy(l.Secrets, m.memoryLaunch(ctx, x))
+		maps.Copy(l.Secrets, m.gunterLaunch(ctx, x))
 	}
 	if x.CLI == CLILocal {
 		if err := m.LocalReady(); err != nil {

@@ -17,6 +17,7 @@ import { ApprovalDock } from "./components/agent";
 import { ConnectRequests } from "./components/connect-requests";
 import { VicentHost, VicentPage } from "./components/vicent";
 import { ChipHost, ChipPage } from "./components/chip-tab";
+import { GunterPage } from "./components/gunter";
 import { ReviewHost } from "./components/bridge";
 import { setMe, useReadOnly } from "./lib/me";
 import { useNotifications } from "./lib/notify";
@@ -107,6 +108,7 @@ export function App() {
   else if (route.name === "welcome") page = <WelcomePage onError={onError} />;
   else if (route.name === "vicent") page = <VicentPage route={route} onError={onError} />;
   else if (route.name === "chip") page = <ChipPage route={route} onError={onError} />;
+  else if (route.name === "gunter") page = <GunterPage route={route} onError={onError} />;
   else page = <SessionsPage route={route} view={route.view} onError={onError} />;
 
   return (

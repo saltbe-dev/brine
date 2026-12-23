@@ -301,6 +301,90 @@ func (g *Gate) Decide(ctx context.Context, id string, approve bool, by string) (
 	return a, nil
 }
 
+// Outside is an approval asked from outside Brine (Gunter's held calls): it
+// always asks, whatever the autonomy mode, covers one call once, and stops
+// waiting at Deadline.
+type Outside struct {
+	// Key identifies the call (its id where it comes from): one approval per key.
+	Key     string
+	Actor   string
+	Action  string
+	Target  string
+	Summary string
+	// Untrusted is text from outside Brine, shown as plain text only.
+	Untrusted string
+	Deadline  time.Time
+}
+
+// Ask puts an outside request in the approvals and waits for the user until
+// its deadline. No answer by then is a denial: the approval is marked
+// expired and approved is false with err nil. err is set only when the
+// approval could not be asked or ctx ended first.
+func (g *Gate) Ask(ctx context.Context, o Outside) (approved bool, by string, err error) {
+	if o.Deadline.IsZero() || !time.Now().Before(o.Deadline) {
+		return false, "", errors.New("the request has expired")
+	}
+	h := argsHash("outside:"+o.Actor, o.Key)
+	a, err := g.St.OpenApproval(ctx, h)
+	if errors.Is(err, store.ErrNotFound) {
+		dl := o.Deadline
+		if len(o.Untrusted) > 4000 {
+			o.Untrusted = o.Untrusted[:4000] + "…"
+		}
+		a = store.Approval{ID: newApprovalID(), Actor: o.Actor, Action: o.Action, Target: o.Target,
+			Summary: o.Summary, ArgsHash: h, Status: store.ApprovalPending, CreatedAt: time.Now(), ExpiresAt: &dl, Untrusted: o.Untrusted}
+		if err := g.St.AddApproval(ctx, a); err != nil {
+			return false, "", err
+		}
+		g.Audit(ctx, store.AuditEntry{Actor: o.Actor, Action: o.Action, Target: o.Target, Detail: o.Summary, Outcome: "approval requested " + a.ID})
+		if g.Pub != nil {
+			g.Pub.Publish(EventApprovalRequested, a)
+		}
+	} else if err != nil {
+		return false, "", err
+	}
+	for {
+		cur, err := g.St.Approval(ctx, a.ID)
+		if err != nil {
+			return false, "", err
+		}
+		switch cur.Status {
+		case store.ApprovalApproved:
+			_ = g.St.UseApproval(ctx, a.ID, time.Now())
+			return true, cur.DecidedBy, nil
+		case store.ApprovalDenied:
+			return false, cur.DecidedBy, nil
+		case store.ApprovalExpired:
+			return false, "", nil
+		}
+		left := time.Until(o.Deadline)
+		if left <= 0 {
+			err := g.St.DecideApproval(context.WithoutCancel(ctx), a.ID, store.ApprovalExpired, "", time.Now())
+			switch {
+			case err == nil:
+				if exp, err := g.St.Approval(context.WithoutCancel(ctx), a.ID); err == nil && g.Pub != nil {
+					g.Pub.Publish(EventApprovalDecided, exp)
+				}
+			case !errors.Is(err, store.ErrNotFound): // ErrNotFound: an answer came first
+				return false, "", err
+			}
+			continue // read what it is now
+		}
+		ch := g.subscribe(a.ID)
+		t := time.NewTimer(min(left, 5*time.Second))
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			g.unsubscribe(a.ID, ch)
+			return false, "", ctx.Err()
+		case <-ch:
+		case <-t.C:
+		}
+		t.Stop()
+		g.unsubscribe(a.ID, ch)
+	}
+}
+
 // Expire closes pending approvals older than maxAge.
 func (g *Gate) Expire(ctx context.Context, maxAge time.Duration) {
 	_, _ = g.St.ExpireApprovals(ctx, time.Now().Add(-maxAge))

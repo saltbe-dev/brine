@@ -246,6 +246,19 @@ func TestTaskNoteAndBrief(t *testing.T) {
 	}
 }
 
+func TestLesson(t *testing.T) {
+	f := newFakeChip(t)
+	c, _ := newClient(f)
+	if err := c.WriteLesson(ctx, api, "Gunter: a security lesson", "IDOR fixed in 2 attempts", []string{"gunter", "security", "idor-lookup"}); err != nil {
+		t.Fatal(err)
+	}
+	n := f.notes[0]
+	tags, _ := n["tags"].([]any)
+	if n["kind"] != "fix" || n["project"] != "p-api" || len(tags) != 3 || tags[2] != "idor-lookup" || n["body"] != "IDOR fixed in 2 attempts" {
+		t.Fatalf("note: %v", n)
+	}
+}
+
 // A refused Saltbe token is an error, never a fallback.
 func TestBadTokenIsAnError(t *testing.T) {
 	f := newFakeChip(t)

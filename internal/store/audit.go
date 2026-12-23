@@ -28,6 +28,12 @@ type Approval struct {
 	DecidedAt *time.Time `json:"decided_at,omitempty"`
 	DecidedBy string     `json:"decided_by,omitempty"`
 	UsedAt    *time.Time `json:"used_at,omitempty"`
+	// ExpiresAt is when an outside request (Gunter's) stops waiting: no
+	// answer by then is a denial. Nil for the orchestrator's own.
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	// Untrusted is text from outside Brine (an MCP server's tool, its
+	// arguments): shown as plain text only, never as markup or links.
+	Untrusted string `json:"untrusted,omitempty"`
 }
 
 func ms(t *time.Time) any {
@@ -45,24 +51,25 @@ func fromMs(v sql.NullInt64) *time.Time {
 	return &t
 }
 
-const approvalCols = `id,actor,action,target,summary,args_hash,status,created_at,decided_at,decided_by,used_at`
+const approvalCols = `id,actor,action,target,summary,args_hash,status,created_at,decided_at,decided_by,used_at,expires_at,untrusted`
 
 func scanApproval(sc interface{ Scan(...any) error }) (Approval, error) {
 	var a Approval
 	var created int64
-	var decided, used sql.NullInt64
-	err := sc.Scan(&a.ID, &a.Actor, &a.Action, &a.Target, &a.Summary, &a.ArgsHash, &a.Status, &created, &decided, &a.DecidedBy, &used)
+	var decided, used, expires sql.NullInt64
+	err := sc.Scan(&a.ID, &a.Actor, &a.Action, &a.Target, &a.Summary, &a.ArgsHash, &a.Status, &created, &decided, &a.DecidedBy, &used, &expires, &a.Untrusted)
 	if errors.Is(err, sql.ErrNoRows) {
 		return a, ErrNotFound
 	}
-	a.CreatedAt, a.DecidedAt, a.UsedAt = time.UnixMilli(created), fromMs(decided), fromMs(used)
+	a.CreatedAt, a.DecidedAt, a.UsedAt, a.ExpiresAt = time.UnixMilli(created), fromMs(decided), fromMs(used), fromMs(expires)
 	return a, err
 }
 
 // AddApproval inserts a pending approval.
 func (s *Store) AddApproval(ctx context.Context, a Approval) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO approvals(`+approvalCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-		a.ID, a.Actor, a.Action, a.Target, a.Summary, a.ArgsHash, a.Status, a.CreatedAt.UnixMilli(), ms(a.DecidedAt), a.DecidedBy, ms(a.UsedAt))
+	_, err := s.db.ExecContext(ctx, `INSERT INTO approvals(`+approvalCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		a.ID, a.Actor, a.Action, a.Target, a.Summary, a.ArgsHash, a.Status, a.CreatedAt.UnixMilli(), ms(a.DecidedAt), a.DecidedBy, ms(a.UsedAt),
+		ms(a.ExpiresAt), a.Untrusted)
 	return err
 }
 

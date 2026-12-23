@@ -22,6 +22,7 @@ import (
 	"github.com/LucasUltremare/brine/internal/chip"
 	"github.com/LucasUltremare/brine/internal/env"
 	"github.com/LucasUltremare/brine/internal/events"
+	"github.com/LucasUltremare/brine/internal/gunter"
 	"github.com/LucasUltremare/brine/internal/hwinfo"
 	"github.com/LucasUltremare/brine/internal/localai"
 	"github.com/LucasUltremare/brine/internal/mcpauth"
@@ -95,6 +96,10 @@ type Server struct {
 	Vicent *vicent.Manager
 	// Bridge carries a session's site to Vicent and back (nil: not available).
 	Bridge *vicent.Bridge
+	// Gunter runs the Gunter tab (nil: not available); GunterHooks are its
+	// fix sessions, memory and audit.
+	Gunter      *gunter.Manager
+	GunterHooks gunter.Hooks
 
 	viewers viewers
 }
@@ -208,6 +213,7 @@ func (s *Server) Handler() http.Handler {
 	s.remoteRoutes(mux)
 	s.vicentRoutes(mux)
 	s.bridgeRoutes(mux)
+	s.gunterRoutes(mux)
 	mux.HandleFunc("POST /api/v1/mcp/token", s.mcpToken)
 	mux.HandleFunc("GET /api/v1/push/key", s.pushKey)
 	mux.HandleFunc("POST /api/v1/push/subscribe", s.pushSubscribe)

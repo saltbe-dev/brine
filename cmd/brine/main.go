@@ -37,6 +37,7 @@ import (
 	"github.com/LucasUltremare/brine/internal/env"
 	"github.com/LucasUltremare/brine/internal/events"
 	"github.com/LucasUltremare/brine/internal/gitx"
+	"github.com/LucasUltremare/brine/internal/gunter"
 	"github.com/LucasUltremare/brine/internal/hwinfo"
 	"github.com/LucasUltremare/brine/internal/llmproxy"
 	"github.com/LucasUltremare/brine/internal/localai"
@@ -434,6 +435,19 @@ func up(args []string) error {
 		Memory:    taskMemory{sw: mem, chip: chipSvc, m: m, log: log}}
 	go scheduler.Run(ctx, 2*time.Second)
 	sessionMemory := taskMemory{sw: mem, chip: chipSvc, m: m, log: log}
+	// Gunter, the MCP firewall and security auditor (internal/gunter): off
+	// by default; nothing is downloaded or started until the person
+	// installs it and turns it on in its tab.
+	var gm *gunter.Manager
+	if ec, ok := be.(interface {
+		ExecCommand(string, []string) (string, []string, []string, error)
+	}); ok {
+		gm = gunter.New(gunter.Config{DataDir: data, Instance: session.InstanceID(data), Image: *image, Backend: be,
+			Command: ec.ExecCommand, Settings: st, Secrets: vlt, Projects: st.Projects,
+			Fetcher: &update.Fetcher{Repo: gunter.Repo, UserAgent: "brine/" + version, Signed: githubRepos},
+			EnvBin:  os.Getenv("BRINE_GUNTER_BIN"), Log: log,
+			Publish: func(typ string, d any) { hub.Publish(typ, d) }})
+	}
 	orchestrator := &orch.Orchestrator{M: m, Gate: gate, Version: version, DataDir: data, Publisher: publisher, Log: log, Tasks: scheduler, Memory: mem,
 		Repos: githubRepos,
 		Chip:  chipSvc, SessionBrief: func(ctx context.Context, id string) string {
@@ -524,6 +538,21 @@ func up(args []string) error {
 			}}
 		endpoints := http.NewServeMux()
 		endpoints.Handle(llmproxy.Prefix+"/", llm)
+		if gm != nil {
+			// The servers Gunter guards: for coding sessions while Gunter is on
+			// for their project, through this endpoint, with their own token.
+			m.SetGunter(session.GunterConfig{Token: tokens.Gunter, Route: gm.Route,
+				Denied: func(_ context.Context, x store.Session, err error) {
+					hub.Publish(gunter.EventDenied, map[string]string{"id": x.ID, "name": x.Name, "project_id": x.ProjectID, "error": err.Error()})
+				}})
+			endpoints.Handle(gunter.PathPrefix, &gunter.Proxy{M: gm, Session: func(ctx context.Context, tok string) (store.Session, bool) {
+				id, ok := tokens.CheckGunter(tok)
+				if !ok {
+					return store.Session{}, false
+				}
+				return m.GunterSession(ctx, id)
+			}})
+		}
 		endpoints.Handle("/", orchestrator.MCPHandler(tokens))
 		// No write timeout: wait_for_session and approvals hold a call open,
 		// and local models answer slowly.
@@ -601,6 +630,19 @@ func up(args []string) error {
 		Signed:  githubRepos,
 		Restart: func() { restarting.Store(true); stop() }}
 	apiSrv.Update = updater
+	if gm != nil {
+		gh := gunter.Hooks{
+			Sessions: gunterSessions{m: m, pub: tasks.OrchPublisher{P: publisher,
+				Remember: func(ctx context.Context, id, url string) { _ = m.SetPRURL(ctx, id, url) }}},
+			Lesson: sessionMemory.GunterLesson,
+			Audit: func(ctx context.Context, actor, action, target, detail, outcome string) {
+				gate.Audit(ctx, store.AuditEntry{Actor: actor, Action: action, Target: target, Detail: detail, Outcome: outcome})
+			}}
+		apiSrv.Gunter, apiSrv.GunterHooks = gm, gh
+		go gm.Run(ctx, 15*time.Second)
+		go gm.Forward(ctx, gunterGate{gate})
+		go gm.Serve(ctx, gh)
+	}
 	go updater.Run(ctx, 20*time.Second, 6*time.Hour)
 	// The Vicent tab (internal/vicent): nothing is downloaded or started
 	// until the person installs and opens it.

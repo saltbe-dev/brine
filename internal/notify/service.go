@@ -152,6 +152,7 @@ var cliNames = map[string]string{"claude": "Claude Code", "codex": "Codex", "gem
 
 type approvalData struct {
 	ID     string `json:"id"`
+	Actor  string `json:"actor"`
 	Action string `json:"action"`
 	Target string `json:"target"`
 	Status string `json:"status"`
@@ -220,11 +221,47 @@ func MessageFor(e events.Event) (Message, string, bool) {
 		if json.Unmarshal(raw, &a) != nil || a.ID == "" {
 			return Message{}, "", false
 		}
+		if a.Actor == "gunter" {
+			// The server is Brine's own name for it; the tool and its
+			// arguments come from the server: never on a lock screen.
+			body := "Gunter holds a call until you allow it"
+			if a.Target != "" {
+				body += " · " + a.Target
+			}
+			return Message{Title: "Approval needed", Body: body, URL: "/gunter", Tag: "a:" + a.ID}, "", true
+		}
 		body := "The Brine agent asks to " + actionLabel(a.Action)
 		if a.Target != "" {
 			body += " · " + a.Target
 		}
 		return Message{Title: "Approval needed", Body: body, URL: "/", Tag: "a:" + a.ID}, "", true
+	case "gunter.notice":
+		// The finding's title comes from a project: only the project's name
+		// and the kind are pushed.
+		var n struct {
+			Kind    string `json:"kind"`
+			Job     string `json:"job"`
+			Project string `json:"project"`
+		}
+		if json.Unmarshal(raw, &n) != nil || n.Job == "" {
+			return Message{}, "", false
+		}
+		switch n.Kind {
+		case "ready":
+			return Message{Title: "Gunter: a fix is ready", Body: n.Project + ": tested again and waiting for your review.", URL: "/gunter", Tag: "g:" + n.Job}, "", true
+		case "help":
+			return Message{Title: "Gunter needs a person", Body: n.Project + ": a fix failed every attempt.", URL: "/gunter", Tag: "g:" + n.Job}, "", true
+		}
+	case "gunter.denied":
+		var d struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		}
+		if json.Unmarshal(raw, &d) != nil || d.Name == "" {
+			return Message{}, "", false
+		}
+		return Message{Title: "Gunter is on but not reachable", Body: d.Name + " started without the MCP servers Gunter guards.",
+			URL: "/gunter", Tag: "gd:" + d.ID}, d.ID, true
 	}
 	return Message{}, "", false
 }

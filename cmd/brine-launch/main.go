@@ -50,7 +50,9 @@ import (
 //	3  start takes BRINE_MCP_TOKEN and BRINE_MEMORY_BRIEF for a coding
 //	   session (memory.go); a session whose launcher is older starts
 //	   without memory (session.MemoryLauncherProtocol)
-const protocol = 3
+//	4  start takes BRINE_GUNTER_TOKEN and BRINE_GUNTER_MCP (gunter.go);
+//	   mcp --gunter NAME; app start --name gunter
+const protocol = 4
 
 const (
 	tmuxConf = "/etc/brine/tmux.conf"
@@ -81,6 +83,8 @@ var secretNames = map[string]bool{
 	"BRINE_MCP_TOKEN":           true, // the Brine agent's own token (agent.go), or a session's memory token (memory.go)
 	"BRINE_MEMORY_BRIEF":        true, // a session's project brief, base64 (memory.go): not a secret, never in the CLI's environment
 	"BRINE_LLM_TOKEN":           true, // a local session's proxy token (local.go)
+	"BRINE_GUNTER_TOKEN":        true, // a session's token for the servers Gunter guards (gunter.go)
+	"BRINE_GUNTER_MCP":          true, // their names: not a secret, never in the CLI's environment
 }
 
 func main() {
@@ -104,7 +108,11 @@ func main() {
 	case "chat-stop":
 		err = chatStopCmd(os.Args[2:])
 	case "mcp":
-		err = mcpCmd(os.Stdin, os.Stdout)
+		if len(os.Args) == 4 && os.Args[2] == "--gunter" {
+			err = gunterMCPCmd(os.Args[3], os.Stdin, os.Stdout)
+		} else {
+			err = mcpCmd(os.Stdin, os.Stdout)
+		}
 	case "protocol":
 		fmt.Println(protocol)
 		return
@@ -132,7 +140,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: brine-launch init | start --cli NAME | wait-output [--timeout D] | capture [--lines N] | chat --cli NAME --thread ID [--file PATH]... | chat-stop --thread ID | mcp | protocol | ports | dial --port N | app start|status|stop --name NAME")
+	fmt.Fprintln(os.Stderr, "usage: brine-launch init | start --cli NAME | wait-output [--timeout D] | capture [--lines N] | chat --cli NAME --thread ID [--file PATH]... | chat-stop --thread ID | mcp [--gunter NAME] | protocol | ports | dial --port N | app start|status|stop --name NAME")
 	os.Exit(2)
 }
 
@@ -163,6 +171,11 @@ func readSecrets(r io.Reader) (map[string]string, error) { return readNamed(r, s
 
 // readNamed is readSecrets for the names in allowed.
 func readNamed(r io.Reader, allowed map[string]bool) (map[string]string, error) {
+	return readMatching(r, func(n string) bool { return allowed[n] })
+}
+
+// readMatching is readSecrets for the names allowed accepts.
+func readMatching(r io.Reader, allowed func(string) bool) (map[string]string, error) {
 	out := map[string]string{}
 	sc := bufio.NewScanner(io.LimitReader(r, 64<<10))
 	sc.Buffer(make([]byte, 0, 4096), 64<<10)
@@ -175,7 +188,7 @@ func readNamed(r io.Reader, allowed map[string]bool) (map[string]string, error) 
 		if m == nil {
 			return nil, errors.New("malformed secret line on stdin")
 		}
-		if !allowed[m[1]] {
+		if !allowed(m[1]) {
 			return nil, fmt.Errorf("secret name %q is not accepted", m[1])
 		}
 		out[m[1]] = m[2]
@@ -253,6 +266,11 @@ func startCmd(args []string) error {
 		argv = trustWorkspace(kind, argv)
 	}
 	argv = withBrief(kind, brief, argv)
+	guarded := takeGunter(secrets)
+	if secrets["BRINE_GUNTER_TOKEN"] == "" {
+		guarded = nil
+	}
+	argv = withGunter(kind, os.Getenv("BRINE_MCP_URL"), guarded, argv)
 	if *full {
 		argv = fullAccess(kind, argv)
 	}

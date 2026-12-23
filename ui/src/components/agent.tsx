@@ -5,6 +5,7 @@ import { ACCESS, brineRunning, ruleFor, ruleSummary, stepLimit } from "../lib/ag
 import { api, type AgentInfo, type Approval, type AuditEntry, type Autonomy, type ProjectRule } from "../lib/api";
 import { dock } from "../lib/brine-dock";
 import { useFeed, useFeedEvent } from "../lib/feed";
+import { secondsLeft } from "../lib/gunter";
 import { locale } from "../lib/i18n";
 import { useReadOnly } from "../lib/me";
 import { navigate } from "../lib/router";
@@ -339,6 +340,40 @@ export function useAskBrine(): () => void {
   return useCallback(() => dock.open({ tab: "chat" }), []);
 }
 
+/**
+ * What an outside request (Gunter's held call) carries: its text, which came
+ * from an MCP server or a session, as plain text only, and the time left
+ * before it is denied on its own.
+ */
+function Outside({ a }: { a: Approval }) {
+  const [now, setNow] = useState(() => Date.now());
+  const dl = a.expires_at;
+  useEffect(() => {
+    if (!dl) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [dl]);
+  if (!a.untrusted && !dl) return null;
+  const left = dl ? secondsLeft(dl, now) : 0;
+  return (
+    <>
+      {a.untrusted ? (
+        <>
+          <p className="t4 mt-1.5 text-[11px]">From the server, not checked by Brine:</p>
+          <pre className="what untrusted">{a.untrusted}</pre>
+        </>
+      ) : null}
+      {dl ? (
+        <p className={cn("mt-1 text-[11px]", left < 30 ? "c-red" : "t4")} role="timer">
+          {left > 0
+            ? `Denied on its own in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`
+            : "Denied: no answer in time"}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
 /** Pending approvals, docked over every page. */
 export function ApprovalDock({ onError }: { onError: (m: string) => void }) {
   const { list, reload } = usePendingApprovals();
@@ -376,6 +411,7 @@ export function ApprovalDock({ onError }: { onError: (m: string) => void }) {
                 <span className="t4 ml-auto shrink-0 text-[11px]">{ago(a.created_at)}</span>
               </p>
               <pre className={cn("what", a.action === "host_exec" && "danger")}>{a.summary}</pre>
+              <Outside a={a} />
               <p className="t4 mt-1 text-[11px]">Asked by {a.actor}</p>
               {readOnly ? (
                 <p className="t4 mt-2 text-[11px]">Approve or deny it from a full device.</p>
@@ -465,6 +501,7 @@ export function InlineApprovals({ onError }: { onError: (m: string) => void }) {
             <span className="chip waiting ml-auto">Needs you</span>
           </div>
           <pre className="cmd">{a.summary}</pre>
+          <Outside a={a} />
           <div className="ft">
             {readOnly ? (
               <span className="t4 text-[11.5px]">Approve or deny it from a full device.</span>

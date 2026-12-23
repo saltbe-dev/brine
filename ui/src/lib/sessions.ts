@@ -21,7 +21,7 @@ export interface Session {
   model?: string;
   status: SessionStatus;
   branch: string;
-  created_by: "user" | "orchestrator" | "task";
+  created_by: "user" | "orchestrator" | "task" | "gunter";
   error?: string;
   folder_id?: string;
   trashed_at?: string;

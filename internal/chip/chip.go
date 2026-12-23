@@ -443,6 +443,19 @@ func (c *Client) WriteTaskNote(ctx context.Context, n Note) error {
 		"title": n.Title, "body": text, "tags": []string{"task"}, "author": "task"}, nil)
 }
 
+// WriteLesson writes a lesson Gunter learned fixing a finding (kind fix,
+// with Gunter's tags; author task, so Chip's review applies as for tasks).
+func (c *Client) WriteLesson(ctx context.Context, p Project, title, body string, tags []string) error {
+	if err := c.EnsureProject(ctx, p); err != nil {
+		return err
+	}
+	if len(tags) > 10 {
+		tags = tags[:10]
+	}
+	return c.api(ctx, http.MethodPost, "/api/v1/memory", map[string]any{"project": p.ID, "kind": "fix",
+		"title": title, "body": body, "tags": tags, "author": "task"}, nil)
+}
+
 // Brief is a project's brief for a new session ("" when Chip's brief is off
 // for it).
 func (c *Client) Brief(ctx context.Context, p Project) (string, error) {

@@ -226,6 +226,9 @@ var migrations = []string{
 	ALTER TABLE chat_messages ADD COLUMN cli TEXT NOT NULL DEFAULT '';
 	ALTER TABLE chat_messages ADD COLUMN limited INTEGER NOT NULL DEFAULT 0;
 	ALTER TABLE chat_messages ADD COLUMN resets_at INTEGER NOT NULL DEFAULT 0;`,
+	// Gunter's approvals: their deadline and the text from outside Brine.
+	`ALTER TABLE approvals ADD COLUMN expires_at INTEGER;
+	ALTER TABLE approvals ADD COLUMN untrusted TEXT NOT NULL DEFAULT '';`,
 }
 
 // Open opens (and migrates) the database at path.

@@ -23,6 +23,7 @@ import type {
 import type { Diff, NewTask, Task } from "./tasks";
 import type { PreviewInfo } from "./preview";
 import type { VicentStatus } from "./vicent";
+import type { GunterFix, GunterMode, GunterStatus } from "./gunter";
 import type {
   BridgeInfo,
   BridgeOpen,
@@ -436,6 +437,10 @@ export interface Approval {
   created_at: string;
   decided_at?: string;
   decided_by?: string;
+  /** When an outside request (Gunter's) is denied on its own. */
+  expires_at?: string;
+  /** Text from an MCP server or a session: shown as plain text only. */
+  untrusted?: string;
 }
 export interface AuditEntry {
   id: number;
@@ -556,6 +561,41 @@ export const api = {
   action: (s: string, action: "pause" | "resume" | "stop" | "start") =>
     call<Session>("POST", `/api/v1/sessions/${id(s)}/${action}`),
   remove: (s: string, mode: DeleteMode) => call<void>("DELETE", `/api/v1/sessions/${id(s)}?mode=${mode}`),
+  /** The Gunter tab (lib/gunter.ts). */
+  gunter: () => call<GunterStatus>("GET", "/api/v1/gunter"),
+  installGunter: () => call<GunterStatus>("POST", "/api/v1/gunter/install"),
+  cancelGunter: () => call<GunterStatus>("DELETE", "/api/v1/gunter/install"),
+  removeGunter: (deleteData: boolean) => call<GunterStatus>("DELETE", `/api/v1/gunter${deleteData ? "?data=1" : ""}`),
+  setGunterEnabled: (on: boolean) => call<GunterStatus>("PUT", "/api/v1/gunter/enabled", { on }),
+  restartGunter: () => call<GunterStatus>("POST", "/api/v1/gunter/restart", undefined, 120_000),
+  setGunterProject: (p: string, mode: GunterMode) =>
+    call<GunterStatus>("PUT", `/api/v1/gunter/projects/${id(p)}`, { mode }, 120_000),
+  putGunterServer: (
+    name: string,
+    s: { upstream?: string; command?: string[]; token?: string; clear_token?: boolean },
+  ) => call<GunterStatus>("PUT", `/api/v1/gunter/servers/${id(name)}`, s, 120_000),
+  deleteGunterServer: (name: string) => call<GunterStatus>("DELETE", `/api/v1/gunter/servers/${id(name)}`),
+  setGunterFixCLI: (cli: string) => call<GunterStatus>("PUT", "/api/v1/gunter/fix-cli", { cli }),
+  gunterFixes: () => call<{ fixes: GunterFix[] | null }>("GET", "/api/v1/gunter/fixes"),
+  gunterFixDiff: (job: string) =>
+    call<{ diff: string; truncated: boolean }>("GET", `/api/v1/gunter/fixes/${id(job)}/diff`),
+  retestGunterFix: (job: string) =>
+    call<GunterFix>("POST", `/api/v1/gunter/fixes/${id(job)}/retest`, undefined, 300_000),
+  /** Merges or opens a pull request: only after the person confirmed it. */
+  approveGunterFix: (job: string, how: "merge" | "pr") =>
+    call<GunterFix>("POST", `/api/v1/gunter/fixes/${id(job)}/approve`, { how, confirm: true }, 180_000),
+  rejectGunterFix: (job: string, note: string) =>
+    call<GunterFix>("POST", `/api/v1/gunter/fixes/${id(job)}/reject`, { note }),
+  /** One of Gunter's own admin calls the tab may make (internal/api/gunter.go). */
+  gunterAdmin: <T>(method: "GET" | "POST", path: string, q: Record<string, string> = {}, body?: unknown) => {
+    const qs = new URLSearchParams(q).toString();
+    return call<T>(
+      method,
+      `/api/v1/gunter/admin/${path.split("/").map(id).join("/")}${qs ? "?" + qs : ""}`,
+      method === "POST" ? (body ?? {}) : undefined,
+      300_000,
+    );
+  },
   /** The Vicent tab (lib/vicent.ts). check: look for a new release now. */
   vicent: (check = false) => call<VicentStatus>("GET", `/api/v1/vicent${check ? "?check=1" : ""}`),
   installVicent: () => call<VicentStatus>("POST", "/api/v1/vicent/install"),
