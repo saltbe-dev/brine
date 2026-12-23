@@ -93,3 +93,11 @@ func TestGunterApproveNeedsConfirmation(t *testing.T) {
 		t.Fatalf("status: %d %s", w.Code, w.Body)
 	}
 }
+
+func TestGunterAnswersKeepTheirType(t *testing.T) {
+	for in, want := range map[string]string{`{"grade":"A"}`: "application/json", "# Vendor report\n<b>x</b>": "text/plain; charset=utf-8"} {
+		if got := gunterType([]byte(in)); got != want {
+			t.Errorf("%q: %s", in, got)
+		}
+	}
+}

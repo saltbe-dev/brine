@@ -403,9 +403,19 @@ func (s *Server) gunterAdmin(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPost {
 		s.auditUser(ctx, who(r), "gunter_"+strings.ReplaceAll(gunterAction(p), "/", "_"), in.Get("project"), "", "ok")
 	}
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Type", gunterType(out))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(200)
 	_, _ = w.Write(out)
+}
+
+// gunterType: vendor reports and prompts are Markdown, given as text and never
+// as a page.
+func gunterType(b []byte) string {
+	if json.Valid(b) {
+		return "application/json"
+	}
+	return "text/plain; charset=utf-8"
 }
 
 // gunterAction names a POST for the audit log, without ids.
