@@ -439,6 +439,7 @@ func TestRootOK(t *testing.T) {
 
 // fakeBackend records what the manager asks of the runtime.
 type fakeBackend struct {
+	onExec  func(n int) // called with how many commands ran so far
 	mu      sync.Mutex
 	created []env.Spec
 	execs   [][]string
@@ -472,6 +473,9 @@ func (b *fakeBackend) Exec(_ context.Context, _ string, argv []string, o env.Exe
 	}
 	b.execs = append(b.execs, argv)
 	b.stdin = append(b.stdin, in)
+	if b.onExec != nil {
+		b.onExec(len(b.execs))
+	}
 	return execx.Result{Stdout: []byte("started\n")}, nil
 }
 func (b *fakeBackend) set(n, s string) error {
@@ -676,5 +680,77 @@ func TestServeAnswersEachRequestOnce(t *testing.T) {
 	<-done
 	if a := f.g.answers["r1"]; a.OK || a.Error != "unsupported" {
 		t.Fatalf("answer %+v", a)
+	}
+}
+
+// A Gunter that dies as it starts (it read bridge.json too early) is run
+// again, in the same container.
+func TestStartRunsADeadGunterAgain(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	be := &fakeBackend{}
+	f.m.cfg.Backend = be
+	f.on(t, store.Project{ID: "p1", Name: "app", HostPath: "/srv/app"}, ModeFind)
+	f.g.down = true
+	be.onExec = func(n int) {
+		if n == 2 { // the second launch is the one that stays up
+			f.g.mu.Lock()
+			f.g.down = false
+			f.g.mu.Unlock()
+		}
+	}
+	if err := f.m.start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if f.m.getState() != StateReady || len(be.created) != 1 || len(be.execs) != 2 {
+		t.Fatalf("state %s, %d containers, %d launches", f.m.getState(), len(be.created), len(be.execs))
+	}
+	if be.stdin[1] != be.stdin[0] || strings.Contains(strings.Join(be.execs[1], " "), "--restart") {
+		t.Fatal("the second launch is not the same one")
+	}
+}
+
+// Turning a project to "fix" reaches Gunter, with the admin token.
+func TestSetProjectModeReachesGunter(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.m.cfg.Backend = &fakeBackend{}
+	f.on(t, store.Project{ID: "p1", Name: "app", HostPath: "/srv/app"}, ModeOff)
+	if err := f.m.SetProjectMode(ctx, "p1", ModeFix); err != nil {
+		t.Fatal(err)
+	}
+	for range 100 {
+		f.g.mu.Lock()
+		mode := f.g.modes["/srv/app"]
+		f.g.mu.Unlock()
+		if mode == ModeFix {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("Gunter never got the project's mode")
+}
+
+// Gunter's container outlives a Brine restart: the new Brine finds it ready
+// (approvals and fixes wait for that state) without making it again.
+func TestRunningGunterIsReadyAfterABrineRestart(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	be := &fakeBackend{}
+	f.m.cfg.Backend = be
+	f.on(t, store.Project{ID: "p1", Name: "app", HostPath: "/srv/app"}, ModeFind)
+	if err := f.m.start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	again := New(f.m.cfg)
+	again.tick(ctx)
+	for range 100 {
+		if again.getState() == StateReady {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if again.getState() != StateReady || len(be.created) != 1 {
+		t.Fatalf("state %s, %d containers", again.getState(), len(be.created))
 	}
 }

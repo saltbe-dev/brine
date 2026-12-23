@@ -188,7 +188,9 @@ func TestFixFlow(t *testing.T) {
 
 	// fix_ready: the fix waits for the person.
 	head := run(t, proj, "rev-parse", branch)
-	payload, _ = json.Marshal(FixReady{Job: job, Project: proj, Branch: branch, Base: "main", Head: head, Title: "Fix IDOR", Body: "<script>x</script>"})
+	// Gunter names the base by its commit.
+	base := run(t, proj, "rev-parse", "main")
+	payload, _ = json.Marshal(FixReady{Job: job, Project: proj, Branch: branch, Base: base, Head: head, Title: "Fix IDOR", Body: "<script>x</script>"})
 	if a := f.m.handle(ctx, h, Request{ID: "r3", Kind: KindFixReady, Payload: payload}); !a.OK {
 		t.Fatalf("fix_ready: %+v", a)
 	}
@@ -207,6 +209,13 @@ func TestFixFlow(t *testing.T) {
 		t.Fatal("merged into a dirty folder")
 	}
 	run(t, proj, "checkout", "-q", "--", "main.go")
+	// Or into a branch that does not hold the base.
+	run(t, proj, "checkout", "-q", "--orphan", "elsewhere")
+	run(t, proj, "commit", "-q", "--allow-empty", "-m", "unrelated")
+	if _, err := f.m.Approve(ctx, h, job, "merge", "user"); err == nil {
+		t.Fatal("merged into an unrelated branch")
+	}
+	run(t, proj, "checkout", "-q", "main")
 	if _, err := f.m.Approve(ctx, h, job, "merge", "user"); err != nil {
 		t.Fatal(err)
 	}

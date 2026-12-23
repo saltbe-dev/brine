@@ -291,7 +291,11 @@ func (m *Manager) SetProjectMode(ctx context.Context, projectID, mode string) er
 			return
 		}
 		if mode != ModeOff {
-			if err := m.client.SetFixMode(bg, p.HostPath, mode); err != nil {
+			c, err := m.adminClient(bg)
+			if err == nil {
+				err = c.SetFixMode(bg, p.HostPath, mode)
+			}
+			if err != nil {
 				m.cfg.Log.Warn("gunter: setting the project's mode", "project", p.Name, "err", err)
 			}
 		}

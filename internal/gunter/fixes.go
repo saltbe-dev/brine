@@ -119,6 +119,9 @@ const (
 	attentionWorking = "working"
 )
 
+// commitRe is a full commit id.
+var commitRe = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
+
 var jobRe = regexp.MustCompile(`^[0-9a-f]{12}$`)
 
 // ---------- the store of fixes
@@ -697,7 +700,14 @@ func (m *Manager) merge(ctx context.Context, h Hooks, f Fix) error {
 	if base == "" {
 		base = f.Base
 	}
-	if base == "" || cur != base {
+	switch {
+	case commitRe.MatchString(base):
+		// Gunter names the commit the fix started from: the branch checked
+		// out must hold it.
+		if _, err := m.git(ctx, h, f.Path, "merge-base", "--is-ancestor", base, "HEAD"); err != nil {
+			return fmt.Errorf("%w: the project's folder has %s checked out, which does not hold the commit the fix was made from", ErrBadRequest, cur)
+		}
+	case base == "" || cur != base:
 		return fmt.Errorf("%w: the project's folder has %s checked out, not %s", ErrBadRequest, cur, base)
 	}
 	if st, err := m.git(ctx, h, f.Path, "status", "--porcelain", "--untracked-files=no"); err != nil {

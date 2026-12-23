@@ -21,6 +21,10 @@ const binDir = "/opt/gunter/bin"
 // gunterHome is $GUNTER_HOME in the container (brine-launch sets it).
 const gunterHome = env.HomeDir + "/.gunter"
 
+// relaunchEvery is how often a start that does not answer yet makes sure
+// Gunter still runs.
+const relaunchEvery = 2 * time.Second
+
 // Container is the name of Gunter's container for this Brine.
 func (m *Manager) Container() string {
 	sum := sha256.Sum256([]byte(m.cfg.Instance + "\x00gunter"))
@@ -153,6 +157,8 @@ func (m *Manager) startLocked(ctx context.Context) error {
 		state = ""
 	}
 	if state == "running" && m.checkHealth(ctx) {
+		// It outlived a Brine restart: ready, whatever the state was.
+		m.setState(StateReady, "")
 		return nil
 	}
 	m.setState(StateStarting, "")
@@ -170,6 +176,7 @@ func (m *Manager) startLocked(ctx context.Context) error {
 			return err
 		}
 		if m.checkHealth(ctx) {
+			m.setState(StateReady, "")
 			return nil
 		}
 		restart = true
@@ -193,7 +200,7 @@ func (m *Manager) startLocked(ctx context.Context) error {
 	if err := m.launch(ctx, secrets, restart); err != nil {
 		return err
 	}
-	return m.waitHealthy(ctx)
+	return m.waitHealthy(ctx, secrets)
 }
 
 // writeBridge writes bridge.json (0600) into Gunter's home.
@@ -245,8 +252,14 @@ func (m *Manager) launch(ctx context.Context, secrets map[string]string, restart
 	return nil
 }
 
-func (m *Manager) waitHealthy(ctx context.Context) error {
+// waitHealthy waits for Gunter to answer.
+//
+// A Gunter that died as it started is run again: on macOS a container can
+// see bridge.json cut short for a moment after it is replaced, and Gunter
+// rightly refuses it.
+func (m *Manager) waitHealthy(ctx context.Context, secrets map[string]string) error {
 	deadline := time.Now().Add(m.cfg.HealthTimeout)
+	relaunch := time.Now().Add(relaunchEvery)
 	for {
 		if m.checkHealth(ctx) {
 			m.setState(StateReady, "")
@@ -261,6 +274,13 @@ func (m *Manager) waitHealthy(ctx context.Context) error {
 			m.mu.Unlock()
 			m.setState(StateUnreachable, msg)
 			return ErrDenied
+		}
+		if time.Now().After(relaunch) {
+			// Nothing happens when it is still running.
+			if err := m.launch(ctx, secrets, false); err != nil {
+				return err
+			}
+			relaunch = time.Now().Add(relaunchEvery)
 		}
 		select {
 		case <-ctx.Done():
