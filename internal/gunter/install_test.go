@@ -119,3 +119,17 @@ func TestInstallOnlyThePinnedRelease(t *testing.T) {
 		t.Fatalf("update: %+v", st)
 	}
 }
+
+// Every pin is a version with a full checksum for both CPUs.
+func TestPinsAreComplete(t *testing.T) {
+	for v, files := range Pins {
+		if !versionRe.MatchString(v) {
+			t.Errorf("version %q", v)
+		}
+		for _, asset := range []string{"gunter_linux_amd64", "gunter_linux_arm64"} {
+			if b, err := hex.DecodeString(files[asset]); err != nil || len(b) != sha256.Size {
+				t.Errorf("%s %s: checksum %q", v, asset, files[asset])
+			}
+		}
+	}
+}

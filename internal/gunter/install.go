@@ -29,7 +29,12 @@ import (
 // Pins are the releases this Brine may install: version (X.Y.Z) → binary
 // name → SHA-256 (hex). Add a release here, with the sums of its
 // SHA256SUMS checked by hand, to offer it.
-var Pins = map[string]map[string]string{}
+var Pins = map[string]map[string]string{
+	"0.1.0": {
+		"gunter_linux_amd64": "b28810226ce9d172f597f4666b7010f4705843f8a3e054ead33697a9fac64dd1",
+		"gunter_linux_arm64": "e3e55f9a5b48637863ce3093109397a15ddd08ac712ac9d916b52690362b285e",
+	},
+}
 
 // Errors of install and remove.
 var (
