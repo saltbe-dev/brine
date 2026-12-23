@@ -3,7 +3,7 @@
 Brine's notable changes. Versions are tagged when a release is made; until then the next
 version is listed as unreleased.
 
-## Unreleased
+## 0.12.0 (2026-12-23)
 
 - **GitHub: pushing workflows.** Brine's GitHub sign-in now asks for the `workflow` permission
   too. Without it GitHub refused any push that changed `.github/workflows`, and Brine's agent
