@@ -653,7 +653,8 @@ interface Tool {
 }
 
 interface GStatus {
-  servers?: { name: string; transport: string; held: number; rejected: number; killed: boolean }[] | null;
+  servers?:
+    { name: string; transport: string; changed: number; held: number; rejected: number; killed: boolean }[] | null;
   kill_switches?: { scope: string; reason: string; since: string }[] | null;
 }
 
@@ -696,7 +697,7 @@ function ToolsCard({ s, onError }: { s: GunterStatus; onError: OnError }) {
           {(status.data?.servers ?? []).map((x) => (
             <li key={x.name} className="flex items-center gap-2">
               <span className="min-w-0 flex-1 text-[13px]">{x.name}</span>
-              <span className="t4 text-[11px]">{`${x.held} held · ${x.rejected} rejected`}</span>
+              <span className="t4 text-[11px]">{`${x.held + x.changed} held · ${x.rejected} rejected`}</span>
               {s.can_manage ? (
                 killed.has(x.name) ? (
                   <button type="button" className="btn sm" disabled={busy} onClick={() => unkill(x.name)}>
@@ -728,7 +729,7 @@ function ToolsCard({ s, onError }: { s: GunterStatus; onError: OnError }) {
               <p className="t4 text-[11.5px]">{t.status === "changed" ? "Changed since you allowed it" : "New"}</p>
               {(t.findings ?? []).map((x, i) => (
                 <p key={i} className="c-wait mt-1 text-[12px]">
-                  {x.severity} · {x.rule}: {x.detail}
+                  {[x.severity, x.rule, x.detail || x.where].filter(Boolean).join(" · ")}
                 </p>
               ))}
               {!readOnly ? (
@@ -969,7 +970,7 @@ function LogCard() {
     >
       {log.err ? <p className="c-red text-[12px]">{log.err}</p> : null}
       <ul className="flex flex-col gap-1">
-        {(log.data ?? []).map((l, i) => (
+        {[...(log.data ?? [])].reverse().map((l, i) => (
           <li key={i} className="flex gap-2 font-mono text-[11px]">
             <span className="t4 shrink-0">{ago(l.time)}</span>
             <span className={cn("shrink-0", /deny|block/.test(l.decision) && "c-red")}>{l.decision}</span>
