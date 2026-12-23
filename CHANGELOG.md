@@ -3,13 +3,14 @@
 Brine's notable changes. Versions are tagged when a release is made; until then the next
 version is listed as unreleased.
 
-## Unreleased
+## 0.13.0 (2026-12-23)
 
 - **Gunter tab.** Gunter, Saltbe's MCP firewall and security audits, can run in a container
   of its own, turned on per project. MCP servers added in the tab reach sessions only through
   it; off, sessions are as before; on and down, those servers are denied. Its held calls show
   in Brine's approvals, its fixes run as Brine sessions and wait for you before any merge or
-  push. Installs Gunter 0.1.0, which needs a GitHub account with access to it for now. See
+  push. Installs [Gunter](https://github.com/saltbe-dev/gunter) 0.1.0, open source like Brine.
+  Its pentests and scheduled audits do not run through Brine yet. See
   [docs/gunter-tab.md](docs/gunter-tab.md).
 
 ## 0.12.0 (2026-12-23)
