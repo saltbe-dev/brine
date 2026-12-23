@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"text/template"
 
 	"github.com/LucasUltremare/brine/internal/execx"
 )
@@ -145,6 +146,30 @@ func TestListOnlyOwnContainers(t *testing.T) {
 	}
 	if !slices.Contains(f.calls[0], "label=dev.saltbe.brine=1") {
 		t.Fatalf("list must filter by label: %v", f.calls[0])
+	}
+}
+
+// What Podman hands the `ps --format` template, by major version.
+type podman4Row struct{ Labels map[string]string }
+
+type podman6Row struct{ labels map[string]string }
+
+func (r podman6Row) Labels() string           { return "a=b,c=d" }
+func (r podman6Row) Label(name string) string { return r.labels[name] }
+
+func TestLabelFormatAcrossPodmanVersions(t *testing.T) {
+	labels := map[string]string{LabelSession: "s1"}
+	for name, row := range map[string]any{"podman 4": podman4Row{labels}, "podman 6": podman6Row{labels}} {
+		for label, want := range map[string]string{LabelSession: "s1", LabelInstance: ""} {
+			var b strings.Builder
+			tpl, err := template.New("").Parse(labelFormat(label, true))
+			if err == nil {
+				err = tpl.Execute(&b, row)
+			}
+			if err != nil || b.String() != want {
+				t.Errorf("%s, %s: %q %v", name, label, b.String(), err)
+			}
+		}
 	}
 }
 
