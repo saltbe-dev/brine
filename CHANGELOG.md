@@ -3,6 +3,14 @@
 Brine's notable changes. Versions are tagged when a release is made; until then the next
 version is listed as unreleased.
 
+## 0.13.2 (2026-12-23)
+
+- **Gunter audits when Brine runs as root.** They failed with "permission denied": the projects
+  are in `/root`, which Gunter's container could not enter.
+- **Gunter's reports.** An audit now shows its grade, every problem with why it matters and how
+  to fix it, and what was checked, and downloads as a file. Vendor reports open too.
+- **Gunter's page before installing** says what it does, and shows the install as it goes.
+
 ## 0.13.1 (2026-12-23)
 
 - **Podman 6.** Brine could not list its containers there ("cannot index slice/array with type

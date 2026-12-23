@@ -24,6 +24,7 @@ vi.mock("../lib/agent", async (orig) => {
 });
 const { splitCommand, serverNameOK, secondsLeft, merge } = await import("../lib/gunter");
 const { GunterPage, GunterNav } = await import("./gunter");
+const { ReportView } = await import("./gunter-report");
 const { ApprovalDock } = await import("./agent");
 
 const base: GunterStatus = {
@@ -52,6 +53,53 @@ describe("the Gunter tab", () => {
     const html = renderToStaticMarkup(<GunterPage route={{ name: "gunter" }} onError={() => {}} />);
     expect(html).toContain("No Gunter release is pinned");
     expect(html).not.toContain("Install ");
+  });
+
+  it("presents Gunter before it is installed", () => {
+    status = { ...base, state: "absent", installed: false, enabled: false, pinned: "0.1.0" };
+    let html = renderToStaticMarkup(<GunterPage route={{ name: "gunter" }} onError={() => {}} />);
+    expect(html).toContain("Install Gunter");
+    expect(html).toContain("Version 0.1.0");
+    status = { ...status, can_manage: false };
+    html = renderToStaticMarkup(<GunterPage route={{ name: "gunter" }} onError={() => {}} />);
+    expect(html).not.toContain("Install Gunter");
+    status = {
+      ...status,
+      state: "installing",
+      can_manage: true,
+      install: { phase: "download", done: 5, total: 10 },
+    };
+    html = renderToStaticMarkup(<GunterPage route={{ name: "gunter" }} onError={() => {}} />);
+    expect(html).toContain('aria-valuenow="50"');
+    expect(html).toContain("Cancel");
+  });
+
+  it("shows a report whole, as plain text", () => {
+    const html = renderToStaticMarkup(
+      <ReportView
+        r={{
+          name: "api",
+          grade: "F",
+          counts: { critical: 1 },
+          findings: [
+            {
+              id: "1",
+              severity: "critical",
+              title: "<img src=x>",
+              file: "a.go",
+              line: 3,
+              why: "bad",
+              fix: "<b>do</b>",
+            },
+          ],
+        }}
+      />,
+    );
+    expect(html).not.toContain("<img");
+    expect(html).not.toContain("<b>do");
+    expect(html).toContain("a.go:3");
+    expect(html).toContain("How to fix");
+    expect(html).toContain("g-F");
   });
 
   it("is not in the menu of a Brine without it", () => {

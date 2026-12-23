@@ -25,6 +25,39 @@ func spec() Spec {
 	}
 }
 
+// Brine as root keeps its projects in /root, which the image closes to the
+// container user: Gunter's audits answered "permission denied".
+func TestMountsInsideRootHomeCanBeReached(t *testing.T) {
+	for _, c := range []struct {
+		targets []string
+		want    bool
+	}{
+		{[]string{"/workspace"}, false},
+		{[]string{"/rootfs/x"}, false},
+		{[]string{"/root/.local/share/brine/repos/me/app"}, true},
+		{[]string{"/root", "/root/app"}, false},
+	} {
+		s := spec()
+		s.Mounts = nil
+		for _, x := range c.targets {
+			s.Mounts = append(s.Mounts, Mount{Source: "/srv/app", Target: x})
+		}
+		args, err := CreateArgs(s, true, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := false
+		for i, a := range args {
+			if a == "--tmpfs" && strings.HasPrefix(args[i+1], "/root:") {
+				got = strings.Contains(args[i+1], "mode=0755")
+			}
+		}
+		if got != c.want {
+			t.Errorf("%v: tmpfs over /root = %v", c.targets, got)
+		}
+	}
+}
+
 // Podman 4.x refuses uid=/gid= on a tmpfs ("unknown mount option"), which broke
 // every sign-in container; it takes U instead.
 func TestHomeTmpfsOwner(t *testing.T) {

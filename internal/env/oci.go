@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path"
 	"regexp"
 	"sort"
 	"strconv"
@@ -175,6 +176,12 @@ func runArgs(s Spec, podman, rootless bool, head []string) ([]string, error) {
 		}
 		args = append(args, "--tmpfs", HomeDir+":rw,nosuid,nodev,size=64m,"+owner+",mode=0700")
 	}
+	if underRootHome(s.Mounts) {
+		// The image's /root is 0700, so the container user could not reach a
+		// folder mounted inside it at its own path (Gunter's project roots when
+		// Brine runs as root). An empty one that can be crossed goes over it.
+		args = append(args, "--tmpfs", rootHome+":rw,noexec,nosuid,nodev,size=1m,mode=0755")
+	}
 	if s.HostLoopback && podman && rootless {
 		args = append(args, "--network", "slirp4netns:allow_host_loopback=true")
 	}
@@ -207,6 +214,21 @@ func runArgs(s Spec, podman, rootless bool, head []string) ([]string, error) {
 	args = append(args, s.Image)
 	args = append(args, s.Cmd...)
 	return args, nil
+}
+
+const rootHome = "/root"
+
+// underRootHome: a mount goes inside /root, and none is /root itself.
+func underRootHome(ms []Mount) bool {
+	in := false
+	for _, m := range ms {
+		t := path.Clean(m.Target)
+		if t == rootHome {
+			return false
+		}
+		in = in || strings.HasPrefix(t, rootHome+"/")
+	}
+	return in
 }
 
 func orDefault(s, d string) string {

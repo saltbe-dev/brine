@@ -3,7 +3,7 @@
 // kill switches, audits, vendors and log, and the fixes waiting on you.
 // Everything that comes from Gunter, an MCP server or a session is shown as
 // plain text: never as HTML, never as a link.
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "../brand";
 import { api, ApiError } from "../lib/api";
 import { useFeedEvent } from "../lib/feed";
@@ -19,8 +19,11 @@ import {
 } from "../lib/gunter";
 import { useReadOnly } from "../lib/me";
 import type { Route } from "../lib/router";
-import { ago, formatBytes } from "../lib/sessions";
+import { ago } from "../lib/sessions";
+import { reportFile, reportMarkdown, saveText, type AuditReport } from "../lib/gunter-report";
 import { ConfirmSheet } from "./dialogs";
+import { GunterIntro, GunterLogo, GunterProgress } from "./gunter-intro";
+import { ReportView } from "./gunter-report";
 import { Icon } from "./icons";
 import { Sheet } from "./sheet";
 import { AppShell, PageTitle } from "./shell";
@@ -68,21 +71,20 @@ export function GunterPage({ route, onError }: { route: Route; onError: OnError 
         <p className="sub mt-1">Its container runtime cannot run apps.</p>
       </div>
     );
+  else if (!st.installed) body = <GunterIntro s={st} onError={onError} />;
   else {
     const live = st.installed && st.state === "ready";
     body = (
       <div className="flex flex-col gap-4">
         <StatusCard s={st} onError={onError} />
-        {st.installed ? (
-          <div className="seg self-start" role="group" aria-label="Gunter's sections">
-            {TABS.map((t) => (
-              <button key={t.id} type="button" aria-pressed={tab === t.id} onClick={() => setTab(t.id)}>
-                {t.label}
-              </button>
-            ))}
-          </div>
-        ) : null}
-        {!st.installed || tab === "overview" ? (
+        <div className="seg max-w-full self-start overflow-x-auto" role="group" aria-label="Gunter's sections">
+          {TABS.map((t) => (
+            <button key={t.id} type="button" aria-pressed={tab === t.id} onClick={() => setTab(t.id)}>
+              {t.label}
+            </button>
+          ))}
+        </div>
+        {tab === "overview" ? (
           <>
             <ProjectsCard s={st} onError={onError} />
             <ServersCard s={st} onError={onError} />
@@ -107,7 +109,7 @@ export function GunterPage({ route, onError }: { route: Route; onError: OnError 
   }
   return (
     <AppShell route={route} title={title} onError={onError}>
-      <div className="mx-auto w-full max-w-3xl p-3 lg:p-0">{body}</div>
+      <div className="mx-auto w-full max-w-4xl p-3 pb-24 lg:p-0 lg:pb-8">{body}</div>
     </AppShell>
   );
 }
@@ -181,20 +183,25 @@ function StatusCard({ s, onError }: { s: GunterStatus; onError: OnError }) {
   const bad = s.state === "unreachable" || s.state === "failed" || s.state === "old-image";
   const p = s.install;
   return (
-    <Card
-      title="Gunter"
-      sub={stateText(s)}
-      right={
-        s.installed && manage ? (
+    <section className="card gunter-head p-4" aria-label="Gunter">
+      <div className="mb-3 flex items-center gap-3.5">
+        <GunterLogo className="size-12 shrink-0" />
+        <div className="min-w-0 flex-1">
+          <p className="h3 text-[15px]">Gunter</p>
+          <p className="sub mt-0.5 flex items-baseline gap-2">
+            <i className={cn("gunter-dot", bad ? "bad" : s.state === "ready" && "on")} aria-hidden />
+            <span>{stateText(s)}</span>
+          </p>
+        </div>
+        {manage ? (
           <Switch
             on={s.enabled}
             label="Gunter"
             disabled={busy}
             onChange={(v) => void act(() => gunter.setEnabled(v))}
           />
-        ) : null
-      }
-    >
+        ) : null}
+      </div>
       {s.message && bad ? <p className="c-red font-mono text-[11.5px]">{s.message}</p> : null}
       {s.health?.killed ? (
         <p className="c-red text-[12.5px]">The global kill switch is on: every call is denied.</p>
@@ -207,24 +214,20 @@ function StatusCard({ s, onError }: { s: GunterStatus; onError: OnError }) {
         {s.external ? " · run from BRINE_GUNTER_BIN" : ""}
       </p>
       {p && (p.phase === "download" || p.phase === "install") ? (
-        <p className="sub mt-1">
-          {p.phase === "download" ? "Downloading" : "Installing"}{" "}
-          {p.total ? `${formatBytes(p.done)} / ${formatBytes(p.total)}` : ""}
-        </p>
+        <div className="mt-2">
+          <GunterProgress job={p} />
+        </div>
       ) : null}
       {p?.phase === "failed" && p.error ? <p className="c-red mt-1 font-mono text-[11.5px]">{p.error}</p> : null}
-      {!s.installed && !s.pinned && !s.external ? (
-        <p className="sub mt-2">No Gunter release is pinned in this Brine yet, so there is nothing to install.</p>
-      ) : null}
       {manage ? (
         <div className="mt-3 flex flex-wrap gap-2">
           {s.state === "installing" ? (
             <button type="button" className="btn sm" disabled={busy} onClick={() => void act(gunter.cancel)}>
               Cancel
             </button>
-          ) : !s.external && s.pinned && (!s.installed || s.update) ? (
+          ) : !s.external && s.pinned && s.update ? (
             <button type="button" className="btn sm primary" disabled={busy} onClick={() => void act(gunter.install)}>
-              {s.installed ? `Update to ${s.pinned}` : `Install ${s.pinned}`}
+              {`Update to ${s.pinned}`}
             </button>
           ) : null}
           {s.installed && s.enabled ? (
@@ -266,7 +269,7 @@ function StatusCard({ s, onError }: { s: GunterStatus; onError: OnError }) {
           </button>
         </Sheet>
       ) : null}
-    </Card>
+    </section>
   );
 }
 
@@ -630,16 +633,25 @@ function FixItem({
 function useAdmin<T>(path: string | null, q: Record<string, string> = {}) {
   const [data, setData] = useState<T | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const asked = useRef(0); // only the newest answer counts
   const key = path === null ? null : path + "?" + new URLSearchParams(q).toString();
   const reload = useCallback(() => {
     if (key === null || path === null) return;
+    const mine = ++asked.current;
+    const last =
+      <A,>(f: (a: A) => void) =>
+      (a: A) =>
+        void (mine === asked.current && f(a));
     setErr(null);
     api
       .gunterAdmin<T>("GET", path, q)
-      .then(setData)
-      .catch((e: Error) => setErr(e instanceof ApiError && e.status === 404 ? "" : e.message));
+      .then(last(setData))
+      .catch(last((e: Error) => setErr(e instanceof ApiError && e.status === 404 ? "" : e.message)));
   }, [key]);
-  useEffect(reload, [reload]);
+  useEffect(() => {
+    setData(null);
+    reload();
+  }, [reload]);
   return { data, err, reload };
 }
 
@@ -774,16 +786,10 @@ function ToolsCard({ s, onError }: { s: GunterStatus; onError: OnError }) {
   );
 }
 
-interface Report {
-  grade?: string;
-  counts?: Record<string, number>;
-  findings?: { id: string; title?: string; severity?: string; file?: string; line?: number; what?: string }[] | null;
-}
-
 function AuditsCard({ s, onError }: { s: GunterStatus; onError: OnError }) {
   const on = (s.projects ?? []).filter((p) => p.mode === "find" || p.mode === "fix");
   const [pid, setPid] = useState(on[0]?.id ?? "");
-  const report = useAdmin<Report>(pid ? "audit/report" : null, { project: pid });
+  const report = useAdmin<AuditReport>(pid ? "audit/report" : null, { project: pid });
   const metrics = useAdmin<Record<string, unknown>>(pid ? "metrics" : null, { project: pid });
   const { busy, act } = useAct(onError);
   if (on.length === 0)
@@ -793,71 +799,74 @@ function AuditsCard({ s, onError }: { s: GunterStatus; onError: OnError }) {
       </div>
     );
   const r = report.data;
+  const name = on.find((p) => p.id === pid)?.name ?? "";
   return (
-    <Card
-      title="Audits"
-      right={
-        <select className="field h-8 w-auto" aria-label="Project" value={pid} onChange={(e) => setPid(e.target.value)}>
-          {on.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
-      }
-    >
-      {s.can_manage ? (
-        <button
-          type="button"
-          className="btn sm primary"
-          disabled={busy}
-          onClick={() =>
-            void act(() => api.gunterAdmin("POST", "audit", { project: pid })).then(() => {
-              report.reload();
-              metrics.reload();
-            })
-          }
-        >
-          {busy ? "Auditing…" : "Audit now"}
-        </button>
-      ) : null}
-      {metrics.data ? <Numbers m={metrics.data} /> : null}
-      {r ? (
-        <div className="mt-3">
-          {r.grade ? <p className="h3 text-[14px]">Grade {r.grade}</p> : null}
-          <ul className="mt-2 flex flex-col gap-2">
-            {(r.findings ?? []).map((x) => (
-              <li key={x.id} className="text-[12.5px]">
-                <b className="font-medium">{x.severity}</b> · {x.title}
-                {x.file ? (
-                  <span className="t4 font-mono text-[11px]">
-                    {" "}
-                    {x.file}
-                    {x.line ? `:${x.line}` : ""}
-                  </span>
-                ) : null}
-                {x.what ? <p className="sub">{x.what}</p> : null}
-              </li>
+    <>
+      <Card
+        title="Audits"
+        sub="Gunter reads the project's code and grades it. The code stays on the computer that runs Brine."
+        right={
+          <select
+            className="field h-8 w-auto max-w-[45%]"
+            aria-label="Project"
+            value={pid}
+            disabled={busy}
+            onChange={(e) => setPid(e.target.value)}
+          >
+            {on.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
             ))}
-          </ul>
+          </select>
+        }
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          {s.can_manage ? (
+            <button
+              type="button"
+              className="btn sm primary"
+              disabled={busy}
+              onClick={() =>
+                void act(() => api.gunterAdmin("POST", "audit", { project: pid })).then(() => {
+                  report.reload();
+                  metrics.reload();
+                })
+              }
+            >
+              {busy ? "Auditing…" : r ? "Audit again" : "Audit now"}
+            </button>
+          ) : null}
+          {r ? (
+            <button
+              type="button"
+              className="btn sm"
+              onClick={() => saveText(reportFile(name, r.generated), reportMarkdown({ ...r, name }))}
+            >
+              <Icon name="arrow-up" size={13} className="rotate-180" /> Download the report
+            </button>
+          ) : null}
         </div>
-      ) : report.err === "" ? (
-        <p className="sub mt-2">No audit yet.</p>
-      ) : report.err ? (
-        <p className="c-red mt-2 text-[12px]">{report.err}</p>
-      ) : null}
-    </Card>
+        {r && metrics.data ? <Numbers m={metrics.data} /> : null}
+        {!r && report.err === "" ? <p className="sub mt-3">No audit yet.</p> : null}
+        {report.err ? <p className="c-red mt-3 text-[12px]">{report.err}</p> : null}
+      </Card>
+      {r ? <ReportView key={pid} r={{ ...r, name }} /> : null}
+    </>
   );
 }
 
 const METRICS: [string, string][] = [
-  ["open", "Open"],
+  ["open", "Open problems"],
   ["fixed", "Fixed"],
   ["false_positives", "False positives"],
 ];
 
 function Numbers({ m }: { m: Record<string, unknown> }) {
-  const mttf = typeof m.mean_time_to_fix_seconds === "number" ? m.mean_time_to_fix_seconds : null;
+  const mttf =
+    typeof m.mean_time_to_fix_seconds === "number" && m.mean_time_to_fix_seconds > 0
+      ? m.mean_time_to_fix_seconds
+      : null;
   return (
     <dl className="mt-3 flex flex-wrap gap-4">
       {METRICS.map(([k, label]) =>
@@ -871,7 +880,7 @@ function Numbers({ m }: { m: Record<string, unknown> }) {
       {mttf !== null ? (
         <div>
           <dt className="t4 text-[11px]">Mean time to fix</dt>
-          <dd className="text-[15px] font-medium">{Math.round(mttf / 3600)} h</dd>
+          <dd className="text-[15px] font-medium">{mttf < 3600 ? "< 1 h" : `${Math.round(mttf / 3600)} h`}</dd>
         </div>
       ) : null}
     </dl>
@@ -879,9 +888,10 @@ function Numbers({ m }: { m: Record<string, unknown> }) {
 }
 
 interface Vendor {
-  id: string;
-  name: string;
+  slug: string;
+  vendor: string;
   domain?: string;
+  updated?: string;
 }
 
 function VendorsCard({ s, onError }: { s: GunterStatus; onError: OnError }) {
@@ -889,28 +899,39 @@ function VendorsCard({ s, onError }: { s: GunterStatus; onError: OnError }) {
   const [name, setName] = useState("");
   const [domain, setDomain] = useState("");
   const [open, setOpen] = useState<string | null>(null);
-  const report = useAdmin<unknown>(open ? `vendors/${open}/report` : null);
+  const report = useAdmin<string>(open ? `vendors/${open}/report` : null);
   const { busy, act } = useAct(onError);
   return (
     <Card title="Vendors" sub="Due diligence on the services your projects use.">
       {vendors.err ? <p className="c-red text-[12px]">{vendors.err}</p> : null}
       <ul className="flex flex-col gap-2">
         {(vendors.data ?? []).map((v) => (
-          <li key={v.id}>
+          <li key={v.slug} className="rounded-[10px] border border-[var(--line)] p-3">
             <button
               type="button"
-              className="text-left text-[13px]"
-              onClick={() => setOpen(open === v.id ? null : v.id)}
+              className="flex w-full items-center gap-2 text-left text-[13px]"
+              aria-expanded={open === v.slug}
+              onClick={() => setOpen(open === v.slug ? null : v.slug)}
             >
-              {v.name} <span className="t4 font-mono text-[11px]">{v.domain}</span>
+              <span className="min-w-0 flex-1">
+                <b className="font-medium">{v.vendor}</b> <span className="t4 font-mono text-[11px]">{v.domain}</span>
+              </span>
+              <Icon name="chev-d" size={15} />
             </button>
-            {open === v.id ? (
+            {open === v.slug ? (
               report.data ? (
-                <pre className="what mt-1 max-h-72 overflow-auto font-mono text-[11px]">
-                  {JSON.stringify(report.data, null, 2)}
-                </pre>
+                <>
+                  <pre className="gunter-code max-h-96">{report.data}</pre>
+                  <button
+                    type="button"
+                    className="btn sm mt-2"
+                    onClick={() => saveText(reportFile(v.vendor, v.updated), report.data ?? "")}
+                  >
+                    <Icon name="arrow-up" size={13} className="rotate-180" /> Download the report
+                  </button>
+                </>
               ) : (
-                <p className="sub">{report.err === "" ? "No report yet." : (report.err ?? "Loading…")}</p>
+                <p className="sub mt-2">{report.err === "" ? "No report yet." : (report.err ?? "Loading…")}</p>
               )
             ) : null}
           </li>

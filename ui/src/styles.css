@@ -2842,6 +2842,185 @@ button.calling:hover .calling-chev {
   }
 }
 
+/* ── The Gunter tab (components/gunter*.tsx) ────────────────────────────── */
+:root {
+  --gunter-ink: #2dd4bf;
+}
+:root[data-theme="light"] {
+  --gunter-ink: #0f766e;
+}
+.gunter-show {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background:
+    radial-gradient(120% 140% at 0% 0%, rgb(45 212 191 / 0.12), transparent 55%),
+    radial-gradient(100% 120% at 100% 100%, rgb(130 197 230 / 0.07), transparent 55%), var(--panel);
+}
+.gs-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--line-2);
+  background: var(--bg);
+  animation: vs-in 0.35s ease-out 0.2s both;
+}
+.gs-row:nth-child(2) {
+  animation-delay: 0.7s;
+}
+.gs-row:nth-child(3) {
+  animation-delay: 1.2s;
+}
+.gs-row code {
+  flex: 1;
+  min-width: 0;
+  color: var(--t2);
+  font: 12px/1.5 var(--mono);
+  overflow-wrap: anywhere;
+}
+.gs-tag,
+.gunter-sev {
+  --c: var(--t3);
+  flex: none;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--c) 15%, transparent);
+  color: var(--c);
+  font-size: 11px;
+  font-weight: 600;
+}
+.gs-tag.ok {
+  --c: var(--green);
+}
+.gs-tag.mask {
+  --c: var(--wait);
+}
+.gs-tag.no,
+.s-critical,
+.s-high {
+  --c: var(--danger);
+}
+.s-medium {
+  --c: var(--wait);
+}
+.s-low {
+  --c: var(--syn-fn);
+}
+.gunter-bar i {
+  background: var(--gunter-ink);
+}
+.gunter-head {
+  background:
+    radial-gradient(90% 160% at 0% 0%, color-mix(in srgb, var(--gunter-ink) 9%, transparent), transparent 60%),
+    var(--panel);
+}
+.gunter-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--t4);
+}
+.gunter-dot.on {
+  background: var(--green);
+}
+.gunter-dot.bad {
+  background: var(--danger);
+}
+.gunter-grade {
+  --c: var(--t3);
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+  border: 1px solid color-mix(in srgb, var(--c) 40%, transparent);
+  background: color-mix(in srgb, var(--c) 14%, transparent);
+  color: var(--c);
+  font-size: 32px;
+  font-weight: 700;
+}
+.gunter-grade.g-A,
+.gunter-grade.g-B {
+  --c: var(--green);
+}
+.gunter-grade.g-C {
+  --c: var(--wait);
+}
+.gunter-grade.g-D,
+.gunter-grade.g-F {
+  --c: var(--danger);
+}
+.gunter-count {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 58px;
+  padding: 7px 9px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  color: var(--t3);
+  font-size: 11px;
+}
+.gunter-count b {
+  color: var(--c, var(--t2));
+  font-size: 17px;
+  font-weight: 600;
+}
+.gunter-count:disabled {
+  opacity: 0.45;
+}
+.gunter-count:hover:not(:disabled) {
+  border-color: var(--line-2);
+}
+.gunter-count[aria-pressed="true"] {
+  border-color: var(--c, var(--t3));
+  color: var(--t1);
+}
+.gunter-fold > summary {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  cursor: pointer;
+  list-style: none;
+}
+.gunter-fold > summary::-webkit-details-marker {
+  display: none;
+}
+.gunter-fold > summary > svg {
+  flex: none;
+  color: var(--t4);
+  transition: transform 0.15s ease;
+}
+.gunter-fold[open] > summary > svg {
+  transform: rotate(180deg);
+}
+.gunter-code {
+  margin-top: 6px;
+  padding: 10px 12px;
+  overflow: auto;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--term-bg);
+  color: var(--t2);
+  font: 11.5px/1.55 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+:root[data-theme="light"] .gunter-code {
+  background: var(--bg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .gunter-show * {
+    animation: none !important;
+  }
+}
+
 /* An account Brine was sent to (Settings → Accounts#id). */
 .account-here {
   box-shadow: inset 3px 0 0 var(--primary);

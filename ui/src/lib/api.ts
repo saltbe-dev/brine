@@ -80,6 +80,7 @@ async function call<T>(method: string, path: string, body?: unknown, timeoutMs?:
     throw new ApiError(msg, res.status, j);
   }
   if (res.status === 204) return undefined as T;
+  if (res.headers.get("Content-Type")?.startsWith("text/plain")) return (await res.text()) as T;
   return (await res.json()) as T;
 }
 
