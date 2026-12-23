@@ -1687,5 +1687,7 @@
   "https://mcp.example.com/mcp": "https://mcp.example.com/mcp",
   "npx -y some-mcp-server": "npx -y some-mcp-server",
   "{0} held · {1} rejected": "{0} retenidas · {1} rechazadas",
-  "· run from BRINE_GUNTER_BIN": "· ejecutado desde BRINE_GUNTER_BIN"
+  "· run from BRINE_GUNTER_BIN": "· ejecutado desde BRINE_GUNTER_BIN",
+  "Updating a project from GitHub": "Actualizando un proyecto desde GitHub",
+  "Updated a project from GitHub": "Actualizó un proyecto desde GitHub"
 }

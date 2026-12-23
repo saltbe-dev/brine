@@ -675,6 +675,7 @@ const TOOL_WORDS: Record<string, [doing: string, done: string]> = {
   stop_session: ["Stopping a session", "Stopped a session"],
   trash_session: ["Moving a session to the trash", "Moved a session to the trash"],
   publish_branch: ["Publishing a branch", "Published a branch"],
+  update_project: ["Updating a project from GitHub", "Updated a project from GitHub"],
   host_exec: ["Running on this computer", "Ran on this computer"],
   get_plan: ["Reading the plan", "Read the plan"],
   set_plan: ["Writing the plan", "Wrote the plan"],
