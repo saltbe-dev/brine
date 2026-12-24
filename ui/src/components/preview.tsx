@@ -347,7 +347,8 @@ export function PreviewPane({ session, onError }: { session: Session; onError: (
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-[var(--term-bg)]" data-testid="preview">
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--line)] px-2 py-1.5">
+      {/* One line at any width: in a narrow panel the button names give way to their icons. */}
+      <div className="@container flex shrink-0 flex-nowrap items-center gap-2 border-b border-[var(--line)] px-2 py-1.5 [&>*]:shrink-0 [&>select]:min-w-0 [&>select]:shrink">
         {ports.length > 1 || (portGone && ports.length > 0) ? (
           <select
             className="field sm"
@@ -371,7 +372,7 @@ export function PreviewPane({ session, onError }: { session: Session; onError: (
             {ports[0]?.process ? <span className="text-[var(--t4)]"> · {ports[0].process}</span> : null}
           </span>
         ) : null}
-        <span className="flex-1" />
+        <span className="min-w-0 flex-1 !shrink" />
         {readOnly ? null : (
           <button
             type="button"
@@ -381,7 +382,7 @@ export function PreviewPane({ session, onError }: { session: Session; onError: (
             disabled={!picking && (!loaded || !frameUp || !!shown)}
             onClick={togglePick}
           >
-            <Icon name="cursor" size={14} /> Select
+            <Icon name="cursor" size={14} /> <span className="@max-[34rem]:sr-only">Select</span>
           </button>
         )}
         {readOnly || !vs || vs === "off" || (!vs.installed && vs.release === "none") ? null : (
@@ -392,7 +393,7 @@ export function PreviewPane({ session, onError }: { session: Session; onError: (
             disabled={port === undefined || info?.state !== "ok"}
             onClick={openInVicent}
           >
-            <Icon name="vicent" size={14} /> <span className="max-sm:sr-only">Open in Vicent</span>
+            <Icon name="vicent" size={14} /> <span className="@max-[34rem]:sr-only">Open in Vicent</span>
           </button>
         )}
         <div className="seg" role="group" aria-label="Width">
