@@ -260,6 +260,8 @@ function DevicesTab({ onError }: { onError: (m: string) => void }) {
 
   const reachable = code?.addresses.filter((a) => a.kind !== "local") ?? [];
   const expired = code !== null && left === 0;
+  // A QR to 127.0.0.1 opens nothing on a phone: only with an address it can reach.
+  const showQr = mode === "qr" && reachable.length > 0 && !!code?.qr_svg;
   const chars = (code?.code ?? "").replace("-", "").split("");
 
   return (
@@ -312,7 +314,7 @@ function DevicesTab({ onError }: { onError: (m: string) => void }) {
           </button>
         </div>
         <div className="mt-4 flex flex-col gap-4 sm:flex-row sm:items-center">
-          {mode === "qr" && code?.qr_svg ? (
+          {showQr && code?.qr_svg ? (
             <span
               className={cn("qr self-center transition-opacity sm:self-auto", expired && "opacity-20")}
               role="img"
@@ -323,7 +325,7 @@ function DevicesTab({ onError }: { onError: (m: string) => void }) {
           ) : null}
           <div className="min-w-0 flex-1">
             <p className="sub mb-2.5 text-[12.5px]">
-              {mode === "qr"
+              {showQr
                 ? "Point the phone camera at the code, or open the address and type:"
                 : "On the other device, open this address and type the code:"}
             </p>
