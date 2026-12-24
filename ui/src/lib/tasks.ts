@@ -29,6 +29,8 @@ export interface Task {
   to_default?: boolean;
   /** The tag Approve creates with that push. */
   release?: string;
+  /** Where Approve sends the work: GitHub, or (no GitHub origin) a merge in the project's folder. REST API only. */
+  publish?: "github" | "local";
   /** Names, from the REST API (events leave them out). */
   project?: string;
   session?: string;
@@ -215,4 +217,16 @@ export function useTasks(): TaskState {
     if (connected) void taskStore.load();
   }, [connected]);
   return s;
+}
+
+/** Brine's answer when the project's origin is not on GitHub, so no pull request can be opened. */
+export function isNotGitHubError(msg: string): boolean {
+  return /origin is not on github|has no "origin" remote/i.test(msg);
+}
+
+/** A task's error as the person should read it: the known ones in plain words. */
+export function taskErrorText(msg: string): string {
+  if (isNotGitHubError(msg))
+    return "This project's origin is not on GitHub, so Brine cannot open a pull request. Merge the task into the project's folder instead.";
+  return msg;
 }

@@ -35,6 +35,9 @@ type PublishOptions struct {
 	Title, Body string
 	// Tag is created with a direct push ("" for none).
 	Tag string
+	// Local merges the session's branch into the branch checked out in the
+	// project's own folder; nothing is pushed (a project not on GitHub).
+	Local bool
 }
 
 // PushDefault reports whether a project's tasks push straight to its
@@ -91,6 +94,12 @@ func contains(list []string, v string) bool {
 // The session is then stopped, which frees its slot and keeps its clone. A
 // failure leaves the task in review with the error, to try again.
 func (s *Scheduler) Approve(ctx context.Context, id, by string) (store.Task, error) {
+	return s.ApproveHow(ctx, id, by, false)
+}
+
+// ApproveHow is Approve; local merges the branch into the project's own
+// folder instead of pushing it (for a project that is not on GitHub).
+func (s *Scheduler) ApproveHow(ctx context.Context, id, by string, local bool) (store.Task, error) {
 	t, done, err := s.act(ctx, id, store.TaskReview)
 	if err != nil {
 		return t, err
@@ -118,7 +127,7 @@ func (s *Scheduler) Approve(ctx context.Context, id, by string) (store.Task, err
 	}
 	title, body := s.prText(ctx, t)
 	url, err := s.Publisher.Publish(ctx, x, PublishOptions{
-		Direct: t.ToDefault || s.PushDefault(ctx, t.ProjectID), Title: title, Body: body, Tag: t.Release})
+		Direct: t.ToDefault || s.PushDefault(ctx, t.ProjectID), Title: title, Body: body, Tag: t.Release, Local: local})
 	if err != nil {
 		return fail(err)
 	}
@@ -127,7 +136,9 @@ func (s *Scheduler) Approve(ctx context.Context, id, by string) (store.Task, err
 		return t, err
 	}
 	outcome := "ok " + url
-	if t.ToDefault {
+	if local {
+		outcome = "ok, merged into the project's folder"
+	} else if t.ToDefault {
 		outcome = strings.TrimSpace("ok, pushed to the default branch " + t.Release)
 	}
 	s.audit(ctx, by, "approve_task", t, outcome)

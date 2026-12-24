@@ -1736,5 +1736,13 @@
   "The session image {0} isn't ready. Run `brine doctor` on the computer running Brine.": "La imagen de sesión {0} no está lista. Ejecuta `brine doctor` en el equipo donde corre Brine.",
   "The session image isn't ready. Run `brine doctor` on the computer running Brine.": "La imagen de sesión no está lista. Ejecuta `brine doctor` en el equipo donde corre Brine.",
   "No AI account is connected, so Brine cannot answer yet.": "No hay ninguna cuenta de IA conectada, así que Brine aún no puede responder.",
-  "Connect one in Settings → Accounts": "Conecta una en Configuración → Cuentas"
+  "Connect one in Settings → Accounts": "Conecta una en Configuración → Cuentas",
+  "This project has no GitHub remote: approving will merge the task into its checked-out branch here.": "Este proyecto no tiene remoto en GitHub: al aprobar, la tarea se fusionará aquí en la rama activa.",
+  "Merges the branch into the branch checked out in the project's folder": "Fusiona la rama en la rama activa de la carpeta del proyecto",
+  "Merge here": "Fusionar aquí",
+  "This project has no GitHub remote: approving merges the branch into the project's checked-out branch.": "Este proyecto no tiene remoto en GitHub: al aprobar se fusiona la rama en la rama activa del proyecto.",
+  "This project's origin is not on GitHub, so Brine cannot open a pull request. Merge the task into the project's folder instead.": "El origen de este proyecto no está en GitHub, así que Brine no puede abrir un pull request. Fusiona la tarea en la carpeta del proyecto.",
+  "Merge into the project's folder?": "¿Fusionar en la carpeta del proyecto?",
+  "This project is not on GitHub. The task's branch is merged into the branch checked out in the project's folder, with a merge commit. The folder must have no uncommitted changes. Nothing is pushed.": "Este proyecto no está en GitHub. La rama de la tarea se fusiona en la rama activa de la carpeta del proyecto, con un commit de fusión. La carpeta no debe tener cambios sin confirmar. No se envía nada.",
+  "Merged into the project's folder.": "Fusionado en la carpeta del proyecto."
 }

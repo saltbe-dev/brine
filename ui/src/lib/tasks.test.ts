@@ -100,3 +100,13 @@ describe("helpers", () => {
     expect(applyTask(next, task("t2", "queued", 0))).toHaveLength(2);
   });
 });
+
+describe("taskErrorText", () => {
+  it("puts the not-on-GitHub answer in plain words", async () => {
+    const { taskErrorText, isNotGitHubError } = await import("./tasks");
+    const raw = "conflict: project shop's origin is not on GitHub; only GitHub is supported";
+    expect(isNotGitHubError(raw)).toBe(true);
+    expect(taskErrorText(raw)).not.toContain("conflict:");
+    expect(taskErrorText("disk full")).toBe("disk full");
+  });
+});

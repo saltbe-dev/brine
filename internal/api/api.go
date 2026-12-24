@@ -230,6 +230,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/tasks/{id}/changes", s.askTaskChanges)
 	mux.HandleFunc("POST /api/v1/tasks/{id}/discard", s.discardTask)
 	mux.HandleFunc("PUT /api/v1/projects/{id}/task-push", s.putTaskPush)
+	mux.HandleFunc("GET /api/v1/projects/{id}/publish", s.getProjectPublish)
 	mux.HandleFunc("GET /api/v1/saltbe", s.getSaltbe)
 	mux.HandleFunc("POST /api/v1/saltbe/sign-in", s.saltbeSignIn)
 	mux.HandleFunc("DELETE /api/v1/saltbe/sign-in", s.saltbeCancel)

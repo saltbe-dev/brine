@@ -20,6 +20,10 @@ type taskView struct {
 	Project string `json:"project"`
 	// Session is the session's name ("" before it starts or once deleted).
 	Session string `json:"session,omitempty"`
+	// Publish is where approving sends the work: "github" (a pull request or
+	// a push), or "local" (the project's origin is not on GitHub, so approving
+	// can only merge it in the project's own folder). Only for tasks in review.
+	Publish string `json:"publish,omitempty"`
 }
 
 func (s *Server) needTasks(w http.ResponseWriter) bool {
@@ -45,9 +49,22 @@ func (s *Server) taskViews(ctx context.Context, ts []store.Task) []taskView {
 			sessions[x.ID] = x.Name
 		}
 	}
+	onGitHub := map[string]bool{}
 	out := make([]taskView, 0, len(ts))
 	for _, t := range ts {
-		out = append(out, taskView{Task: t, Project: names[t.ProjectID], Session: sessions[t.SessionID]})
+		v := taskView{Task: t, Project: names[t.ProjectID], Session: sessions[t.SessionID]}
+		if (t.Status == store.TaskReview || t.Status == store.TaskApproved) && s.Orch != nil && s.Orch.Publisher != nil {
+			gh, seen := onGitHub[t.ProjectID]
+			if !seen {
+				gh = s.Orch.Publisher.OnGitHub(ctx, t.ProjectID)
+				onGitHub[t.ProjectID] = gh
+			}
+			v.Publish = "github"
+			if !gh {
+				v.Publish = "local"
+			}
+		}
+		out = append(out, v)
 	}
 	return out
 }
@@ -146,12 +163,27 @@ func (s *Server) taskDiff(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, d)
 }
 
-// approveTask: POST /api/v1/tasks/{id}/approve
+// approveTask: POST /api/v1/tasks/{id}/approve {"how"?: "merge"|"pr"}
 func (s *Server) approveTask(w http.ResponseWriter, r *http.Request) {
 	if !s.needTasks(w) {
 		return
 	}
-	s.taskResult(w, r)(s.Tasks.Approve(r.Context(), r.PathValue("id"), who(r)))
+	// The body is optional: {"how":"merge"} merges the branch in the project's
+	// own folder instead of publishing it to GitHub.
+	var req struct {
+		How string `json:"how"`
+	}
+	if r.ContentLength != 0 {
+		if err := decode(r, &req); err != nil {
+			writeErr(w, err)
+			return
+		}
+	}
+	if req.How != "" && req.How != "merge" && req.How != "pr" {
+		writeErr(w, errors.Join(session.ErrBadRequest, errors.New("how is merge or pr")))
+		return
+	}
+	s.taskResult(w, r)(s.Tasks.ApproveHow(r.Context(), r.PathValue("id"), who(r), req.How == "merge"))
 }
 
 // askTaskChanges: POST /api/v1/tasks/{id}/changes {"text"}
@@ -186,6 +218,22 @@ func (s *Server) taskResult(w http.ResponseWriter, r *http.Request) func(store.T
 		}
 		writeJSON(w, 200, s.taskViews(r.Context(), []store.Task{t})[0])
 	}
+}
+
+// getProjectPublish: GET /api/v1/projects/{id}/publish says where approving a
+// task of the project sends the work: "github", or "local" when its origin is
+// not on GitHub (approving then merges the branch in the project's folder).
+func (s *Server) getProjectPublish(w http.ResponseWriter, r *http.Request) {
+	p, err := s.M.Store().Project(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	how := "github"
+	if s.Orch != nil && s.Orch.Publisher != nil && !s.Orch.Publisher.OnGitHub(r.Context(), p.ID) {
+		how = "local"
+	}
+	writeJSON(w, 200, map[string]string{"publish": how})
 }
 
 // putTaskPush: PUT /api/v1/projects/{id}/task-push {"on"} turns "Push

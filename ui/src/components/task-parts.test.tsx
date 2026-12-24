@@ -175,3 +175,22 @@ describe("<DiffFileView>", () => {
     expect(html).toContain("&lt;img");
   });
 });
+
+describe("<ReviewActions> for a project that is not on GitHub", () => {
+  it("offers a local merge and says so", () => {
+    const html = renderToStaticMarkup(
+      <ReviewActions
+        status="review"
+        busy={false}
+        pushDefault={false}
+        local
+        onApprove={noop}
+        onChanges={noop}
+        onDiscard={noop}
+      />,
+    );
+    expect(html).toContain("Merge here");
+    expect(html).toContain("no GitHub remote");
+    expect(html).not.toContain("opens a pull request");
+  });
+});

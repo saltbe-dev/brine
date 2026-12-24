@@ -733,7 +733,11 @@ export const api = {
   createTask: (t: NewTask) => call<Task>("POST", "/api/v1/tasks", t),
   taskDiff: (t: string) => call<Diff>("GET", `/api/v1/tasks/${id(t)}/diff`, undefined, 90_000),
   /** Commits leftovers, pushes and opens a pull request (or pushes to the default branch). */
-  approveTask: (t: string) => call<Task>("POST", `/api/v1/tasks/${id(t)}/approve`, undefined, 6 * 60_000),
+  approveTask: (t: string, how?: "merge" | "pr") =>
+    call<Task>("POST", `/api/v1/tasks/${id(t)}/approve`, how ? { how } : undefined, 6 * 60_000),
+  /** Where approving a task of the project sends the work (see Task.publish). */
+  projectPublish: (project: string) =>
+    call<{ publish: "github" | "local" }>("GET", `/api/v1/projects/${id(project)}/publish`),
   askTaskChanges: (t: string, text: string) => call<Task>("POST", `/api/v1/tasks/${id(t)}/changes`, { text }),
   discardTask: (t: string) => call<Task>("POST", `/api/v1/tasks/${id(t)}/discard`),
   /** "Push straight to the default branch" for a project's tasks. */

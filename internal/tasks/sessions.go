@@ -84,6 +84,10 @@ type OrchPublisher struct {
 
 // Publish pushes the branch, then opens a pull request unless direct.
 func (o OrchPublisher) Publish(ctx context.Context, x store.Session, opt PublishOptions) (string, error) {
+	if opt.Local {
+		_, err := o.P.MergeLocal(ctx, x, opt.Title)
+		return "", err
+	}
 	plan, err := o.P.Plan(ctx, x, "")
 	if err != nil {
 		return "", err

@@ -1736,5 +1736,13 @@
   "The session image {0} isn't ready. Run `brine doctor` on the computer running Brine.": "L’image de session {0} n’est pas prête. Exécutez `brine doctor` sur l’ordinateur où tourne Brine.",
   "The session image isn't ready. Run `brine doctor` on the computer running Brine.": "L’image de session n’est pas prête. Exécutez `brine doctor` sur l’ordinateur où tourne Brine.",
   "No AI account is connected, so Brine cannot answer yet.": "Aucun compte d’IA n’est connecté : Brine ne peut pas encore répondre.",
-  "Connect one in Settings → Accounts": "Connectez-en un dans Réglages → Comptes"
+  "Connect one in Settings → Accounts": "Connectez-en un dans Réglages → Comptes",
+  "This project has no GitHub remote: approving will merge the task into its checked-out branch here.": "Ce projet n’a pas de dépôt distant GitHub : l’approbation fusionnera la tâche ici, dans la branche active.",
+  "Merges the branch into the branch checked out in the project's folder": "Fusionne la branche dans la branche active du dossier du projet",
+  "Merge here": "Fusionner ici",
+  "This project has no GitHub remote: approving merges the branch into the project's checked-out branch.": "Ce projet n’a pas de dépôt distant GitHub : l’approbation fusionne la branche dans la branche active du projet.",
+  "This project's origin is not on GitHub, so Brine cannot open a pull request. Merge the task into the project's folder instead.": "L’origine de ce projet n’est pas sur GitHub : Brine ne peut pas ouvrir de pull request. Fusionnez plutôt la tâche dans le dossier du projet.",
+  "Merge into the project's folder?": "Fusionner dans le dossier du projet ?",
+  "This project is not on GitHub. The task's branch is merged into the branch checked out in the project's folder, with a merge commit. The folder must have no uncommitted changes. Nothing is pushed.": "Ce projet n’est pas sur GitHub. La branche de la tâche est fusionnée dans la branche active du dossier du projet, avec un commit de fusion. Le dossier ne doit contenir aucune modification non validée. Rien n’est envoyé.",
+  "Merged into the project's folder.": "Fusionné dans le dossier du projet."
 }
