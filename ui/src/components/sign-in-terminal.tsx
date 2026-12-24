@@ -10,6 +10,9 @@ import { Icon } from "./icons";
 import { useCopy } from "../lib/use-copy";
 import { terminalTheme } from "./term-theme";
 
+// Colours in the text Brine writes into the terminal.
+const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");
+
 type State = "starting" | "live" | "ended" | "failed";
 
 /**
@@ -115,7 +118,7 @@ export default function SignInTerminal({
           // keep it on screen instead of closing it.
           if (m.start_failed) {
             startFailed = true;
-            setFailedText(plain.replace(/\x1b\[[0-9;]*m/g, "").trim());
+            setFailedText(plain.replace(ANSI, "").trim());
           }
         }
         return;

@@ -11,8 +11,8 @@ export function ImageBanner() {
   useEffect(() => {
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const check = () =>
-      api
+    const check = (): void => {
+      void api
         .settings()
         .then((s) => {
           if (!live) return;
@@ -23,6 +23,7 @@ export function ImageBanner() {
         .catch(() => {
           if (live) timer = setTimeout(check, 60_000);
         });
+    };
     check();
     return () => {
       live = false;
