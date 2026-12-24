@@ -297,7 +297,7 @@ export function Sidebar({
       <Nav
         icon="broom"
         label="Clean up"
-        current={route.name === "settings" && route.tab === "storage"}
+        current={false} // its page is a Settings tab: Settings is the one marked
         onClick={() => go("/settings/storage")}
         right={reclaim > 0 ? <span className="meta">{formatBytes(reclaim)}</span> : null}
       />
@@ -461,7 +461,7 @@ export function Sidebar({
       <Nav
         icon="gear"
         label="Settings"
-        current={route.name === "settings" && route.tab !== "storage"}
+        current={route.name === "settings"}
         onClick={() => go(update?.available ? "/settings/updates" : "/settings")}
         right={update?.available ? <span className="upd-pill">Update</span> : null}
       />
