@@ -19,7 +19,7 @@ import {
 } from "../lib/gunter";
 import { useReadOnly } from "../lib/me";
 import type { Route } from "../lib/router";
-import { ago } from "../lib/sessions";
+import { ago, userProjects } from "../lib/sessions";
 import { reportFile, reportMarkdown, saveText, type AuditReport } from "../lib/gunter-report";
 import { ConfirmSheet } from "./dialogs";
 import { GunterIntro, GunterLogo, GunterProgress } from "./gunter-intro";
@@ -285,7 +285,7 @@ const CLIS = ["claude", "codex", "gemini", "antigravity"];
 
 function ProjectsCard({ s, onError }: { s: GunterStatus; onError: OnError }) {
   const { busy, act } = useAct(onError);
-  const projects = s.projects ?? [];
+  const projects = userProjects(s.projects ?? []);
   return (
     <Card
       title="Projects"
@@ -789,7 +789,7 @@ function ToolsCard({ s, onError }: { s: GunterStatus; onError: OnError }) {
 }
 
 function AuditsCard({ s, onError }: { s: GunterStatus; onError: OnError }) {
-  const on = (s.projects ?? []).filter((p) => p.mode === "find" || p.mode === "fix");
+  const on = userProjects(s.projects ?? []).filter((p) => p.mode === "find" || p.mode === "fix");
   const [pid, setPid] = useState(on[0]?.id ?? "");
   const report = useAdmin<AuditReport>(pid ? "audit/report" : null, { project: pid });
   const metrics = useAdmin<Record<string, unknown>>(pid ? "metrics" : null, { project: pid });

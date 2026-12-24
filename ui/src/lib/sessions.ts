@@ -41,6 +41,11 @@ export interface Session {
 /** The internal project the Brine agent ("Ask Brine") runs in. */
 export const AGENT_PROJECT = "brine-agent";
 
+/** Without Brine's own workspace, which is not a project of the person's. */
+export function userProjects<T extends { name: string }>(projects: readonly T[]): T[] {
+  return projects.filter((p) => p.name !== AGENT_PROJECT);
+}
+
 export type Attention = "working" | "waiting" | "done";
 
 export interface Activity {

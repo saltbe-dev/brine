@@ -6,6 +6,7 @@ import { useFeed } from "../lib/feed";
 import { filesPath, navigate, viewPath, type Route, type View } from "../lib/router";
 import {
   AGENT_PROJECT,
+  userProjects,
   chipOf,
   CLI_LABEL,
   folderOf,
@@ -155,6 +156,8 @@ export function Sidebar({
 }) {
   const update = useUpdate();
   const { sessions, projects, folders, connected } = useFeed();
+  // Brine's own workspace is not a project of the person's.
+  const shown = userProjects(projects);
   const q = useQuery();
   const { trash, reclaim } = useHousekeeping();
   const { tasks, unavailable: noTasks } = useTasks();
@@ -383,7 +386,7 @@ export function Sidebar({
           <Icon name="plus" size={14} />
         </button>
       </div>
-      {projects.map((p) => (
+      {shown.map((p) => (
         <div key={p.id} className="group flex items-center">
           <Nav
             lead={<i className="swatch mr-0.5 ml-0.5" />}

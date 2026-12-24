@@ -120,3 +120,10 @@ describe("activity and phases", () => {
     expect(phaseOf({ status: "error" })).toBe("stopped");
   });
 });
+
+describe("userProjects", () => {
+  it("leaves out Brine's own workspace", async () => {
+    const { userProjects } = await import("./sessions");
+    expect(userProjects([{ name: "shop" }, { name: "brine-agent" }]).map((p) => p.name)).toEqual(["shop"]);
+  });
+});
