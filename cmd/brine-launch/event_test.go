@@ -137,3 +137,13 @@ func TestEventWritesActivity(t *testing.T) {
 		t.Fatal("activity not cleared")
 	}
 }
+
+func TestEventIgnoredInAChatTurn(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("BRINE_CHAT", "1")
+	eventCmd([]string{"claude"}, strings.NewReader(`{"hook_event_name":"StopFailure"}`))
+	if _, err := os.Stat(filepath.Join(home, ".brine", "attention")); err == nil {
+		t.Fatal("a chat turn's failure must not mark the machine as waiting")
+	}
+}

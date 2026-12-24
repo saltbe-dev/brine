@@ -256,3 +256,8 @@ export function sessionsIn<T extends { name: string }>(messages: ChatMessage[], 
     .sort((a, b) => a.i - b.i)
     .map((x) => x.s);
 }
+
+/** A reply that failed because the CLI has no account signed in ("Not logged in · Please run /login"). */
+export function isSignedOutError(msg: string): boolean {
+  return /not logged in|please run \/login|invalid api key|please (log|sign) ?in/i.test(msg);
+}

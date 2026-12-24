@@ -166,3 +166,23 @@ func TestAgentCLISkipsALimitedAccount(t *testing.T) {
 		t.Fatalf("it answered since: %q", got)
 	}
 }
+
+func TestMachineIsNeverWaiting(t *testing.T) {
+	ctx := context.Background()
+	m, _, _ := setup(t, 8)
+	m.SetAgent(AgentConfig{MCPURL: "http://127.0.0.1:1/mcp", Token: func(string) string { return "t" }})
+	p, err := m.EnsureAgentProject(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x, _, err := m.Create(ctx, CreateRequest{Project: p.ID, CLI: "shell", Name: MachineName})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A chat turn that failed (signed out) left "waiting" behind, as an older image does.
+	writeAttn(t, m.attentionFile(x.ID), "waiting "+strconv.FormatInt(time.Now().UnixMilli(), 10)+"\n")
+	m.pollAttention(ctx)
+	if st, _ := m.Attention(x.ID); st != "" {
+		t.Fatalf("the machine shows %q", st)
+	}
+}

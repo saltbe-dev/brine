@@ -1734,5 +1734,7 @@
   "Open problems": "Problèmes ouverts",
   "The session image {0} isn't ready, so sessions, sign-ins and Gunter cannot start. Run {1} on the computer running Brine.": "L’image de session {0} n’est pas prête : les sessions, les connexions et Gunter ne peuvent pas démarrer. Exécutez {1} sur l’ordinateur où tourne Brine.",
   "The session image {0} isn't ready. Run `brine doctor` on the computer running Brine.": "L’image de session {0} n’est pas prête. Exécutez `brine doctor` sur l’ordinateur où tourne Brine.",
-  "The session image isn't ready. Run `brine doctor` on the computer running Brine.": "L’image de session n’est pas prête. Exécutez `brine doctor` sur l’ordinateur où tourne Brine."
+  "The session image isn't ready. Run `brine doctor` on the computer running Brine.": "L’image de session n’est pas prête. Exécutez `brine doctor` sur l’ordinateur où tourne Brine.",
+  "No AI account is connected, so Brine cannot answer yet.": "Aucun compte d’IA n’est connecté : Brine ne peut pas encore répondre.",
+  "Connect one in Settings → Accounts": "Connectez-en un dans Réglages → Comptes"
 }

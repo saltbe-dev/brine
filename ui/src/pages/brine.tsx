@@ -13,6 +13,7 @@ import {
 } from "react";
 import {
   chatApi,
+  isSignedOutError,
   sessionsIn,
   primeThread,
   useChatOverview,
@@ -647,7 +648,25 @@ export function BrineReply({
         ) : m.error ? (
           <div className="chat-error">
             <Icon name="warn" size={14} />
-            <span className="min-w-0 flex-1 whitespace-pre-wrap">{m.error}</span>
+            <span className="min-w-0 flex-1 whitespace-pre-wrap">
+              {isSignedOutError(m.error) ? (
+                <>
+                  No AI account is connected, so Brine cannot answer yet.{" "}
+                  <a
+                    href="/settings/accounts"
+                    className="underline"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      navigate("/settings/accounts");
+                    }}
+                  >
+                    Connect one in Settings → Accounts
+                  </a>
+                </>
+              ) : (
+                m.error
+              )}
+            </span>
             {onRetry && m.error !== "Stopped." ? (
               <button type="button" className="btn sm ghost" onClick={onRetry}>
                 <Icon name="refresh" size={13} /> Retry
