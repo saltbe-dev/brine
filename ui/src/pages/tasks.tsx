@@ -7,6 +7,7 @@ import { CLI_LABEL, plural, type Project } from "../lib/sessions";
 import { applyTask, duration, groupTasks, STATUS_LABEL, taskStore, useTasks, type Diff, type Task } from "../lib/tasks";
 import { ConfirmSheet } from "../components/dialogs";
 import { Icon } from "../components/icons";
+import { Markdown } from "../components/markdown";
 import { NewTaskSheet } from "../components/new-task";
 import { Field, Sheet } from "../components/sheet";
 import { AppShell, PageTitle } from "../components/shell";
@@ -310,8 +311,10 @@ function ReviewBody({ t }: { t: Task }) {
       <section aria-label="Summary">
         <h2 className="label mb-2">Summary</h2>
         {t.summary ? (
-          // Written by the CLI: shown as plain text, never as HTML.
-          <p className="card px-4 py-3 text-[13.5px] whitespace-pre-wrap text-[var(--t2)]">{t.summary}</p>
+          // Written by the CLI: read as Markdown into React elements, never as HTML.
+          <div className="card px-4 py-3">
+            <Markdown src={t.summary} />
+          </div>
         ) : (
           <p className="sub">{t.status === "review" ? "The CLI left no summary." : "Not written yet."}</p>
         )}

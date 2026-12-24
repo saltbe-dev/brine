@@ -25,6 +25,7 @@ import { ConfirmSheet } from "./dialogs";
 import { GunterIntro, GunterLogo, GunterProgress } from "./gunter-intro";
 import { ReportView } from "./gunter-report";
 import { Icon } from "./icons";
+import { Markdown } from "./markdown";
 import { Sheet } from "./sheet";
 import { AppShell, PageTitle } from "./shell";
 import { Switch } from "./status";
@@ -537,7 +538,9 @@ function FixItem({
       {f.ready ? (
         <>
           <p className="mt-2 text-[12.5px] font-medium">{f.ready.title}</p>
-          <pre className="what mt-1 max-h-60 overflow-auto">{f.ready.body}</pre>
+          <div className="card mt-1 max-h-60 overflow-auto px-3 py-2 text-[12.5px]">
+            <Markdown src={f.ready.body} />
+          </div>
           <pre className="what mt-1">{f.ready.diffstat}</pre>
         </>
       ) : null}
