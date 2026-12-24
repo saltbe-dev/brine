@@ -1633,7 +1633,6 @@
   "No audit yet.": "Pas encore d'audit.",
   "No changes.": "Aucun changement.",
   "No fixes yet.": "Pas encore de correction.",
-  "No projects yet.": "Pas encore de projet.",
   "No report yet.": "Pas encore de rapport.",
   "No servers yet.": "Pas encore de serveur.",
   "No version installed": "Aucune version installée",
@@ -1731,5 +1730,6 @@
   "Gunter security report": "Rapport de sécurité de Gunter",
   "Where": "Où",
   "What": "De quoi il s'agit",
-  "Open problems": "Problèmes ouverts"
+  "Open problems": "Problèmes ouverts",
+  "No projects to turn Gunter on for. Add one under Projects.": "Aucun projet pour lequel activer Gunter. Ajoutez-en un dans Projets."
 }

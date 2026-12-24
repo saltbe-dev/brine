@@ -289,7 +289,7 @@ function ProjectsCard({ s, onError }: { s: GunterStatus; onError: OnError }) {
       title="Projects"
       sub="Turn Gunter on per project. Off: its sessions are exactly as without Gunter. On and Gunter down: its guarded servers are denied."
     >
-      {projects.length === 0 ? <p className="sub">No projects yet.</p> : null}
+      {projects.length === 0 ? <p className="sub">No projects to turn Gunter on for. Add one under Projects.</p> : null}
       <ul className="flex flex-col gap-3">
         {projects.map((p) => (
           <li key={p.id} className="flex flex-wrap items-center gap-2">

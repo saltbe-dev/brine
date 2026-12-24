@@ -114,6 +114,8 @@ function start(): void {
   feed.on("gunter.status", (d) => {
     if (value !== "off") set(merge(value, d as Partial<GunterStatus>));
   });
+  // Its project list is Brine's: a project added, changed or removed changes it.
+  for (const e of ["project.added", "project.updated", "project.removed"]) feed.on(e, () => void refreshGunter());
   feed.subscribe(() => {
     const c = feed.getSnapshot().connected;
     if (c && !wasConnected) void refreshGunter();
