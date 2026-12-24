@@ -6,6 +6,7 @@ import { useFeed } from "../lib/feed";
 import { filesPath, navigate, viewPath, type Route, type View } from "../lib/router";
 import {
   AGENT_PROJECT,
+  userProjects,
   chipOf,
   CLI_LABEL,
   folderOf,
@@ -155,6 +156,8 @@ export function Sidebar({
 }) {
   const update = useUpdate();
   const { sessions, projects, folders, connected } = useFeed();
+  // Brine's own workspace is not a project of the person's.
+  const shown = userProjects(projects);
   const q = useQuery();
   const { trash, reclaim } = useHousekeeping();
   const { tasks, unavailable: noTasks } = useTasks();
@@ -297,7 +300,7 @@ export function Sidebar({
       <Nav
         icon="broom"
         label="Clean up"
-        current={route.name === "settings" && route.tab === "storage"}
+        current={false} // its page is a Settings tab: Settings is the one marked
         onClick={() => go("/settings/storage")}
         right={reclaim > 0 ? <span className="meta">{formatBytes(reclaim)}</span> : null}
       />
@@ -383,7 +386,7 @@ export function Sidebar({
           <Icon name="plus" size={14} />
         </button>
       </div>
-      {projects.map((p) => (
+      {shown.map((p) => (
         <div key={p.id} className="group flex items-center">
           <Nav
             lead={<i className="swatch mr-0.5 ml-0.5" />}
@@ -461,7 +464,7 @@ export function Sidebar({
       <Nav
         icon="gear"
         label="Settings"
-        current={route.name === "settings" && route.tab !== "storage"}
+        current={route.name === "settings"}
         onClick={() => go(update?.available ? "/settings/updates" : "/settings")}
         right={update?.available ? <span className="upd-pill">Update</span> : null}
       />

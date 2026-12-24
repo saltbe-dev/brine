@@ -184,8 +184,18 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		_ = conn.Write(ctx, websocket.MessageBinary, []byte("\r\n\x1b[31mBrine could not start the sign-in:\x1b[0m\r\n"+
 			strings.ReplaceAll(err.Error(), "\n", "\r\n")+"\r\n\r\nRun `brine doctor` on the computer running Brine to check the container runtime.\r\n"))
-		_ = conn.Write(ctx, websocket.MessageText, []byte(`{"t":"exit","code":1}`))
+		_ = conn.Write(ctx, websocket.MessageText, []byte(`{"t":"exit","code":1,"start_failed":true}`))
 		conn.Close(websocket.StatusNormalClosure, "")
+	}
+	if !s.imageReady(r.Context()) {
+		// The UI words this one itself, in the person's language.
+		s.log("sign-in failed to start", "account", id, "err", "session image missing", "image", s.Image)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		msg, _ := json.Marshal(map[string]any{"t": "exit", "code": 1, "start_failed": true, "reason": "image_missing", "image": s.Image})
+		_ = conn.Write(ctx, websocket.MessageText, msg)
+		conn.Close(websocket.StatusNormalClosure, "")
+		return
 	}
 	spec, err := s.loginSpec(r.Context(), id)
 	if err != nil {

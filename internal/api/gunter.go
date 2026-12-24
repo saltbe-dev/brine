@@ -219,7 +219,9 @@ func (s *Server) listGunterFixes(w http.ResponseWriter, r *http.Request) {
 	if !s.needGunter(w) {
 		return
 	}
-	writeJSON(w, 200, map[string]any{"fixes": s.Gunter.Fixes(r.Context())})
+	fixes := s.Gunter.Fixes(r.Context())
+	s.Gunter.FixTargets(r.Context(), s.GunterHooks, fixes)
+	writeJSON(w, 200, map[string]any{"fixes": fixes})
 }
 
 // maxDiff bounds the diff the tab shows.

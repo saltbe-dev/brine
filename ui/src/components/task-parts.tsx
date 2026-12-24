@@ -162,6 +162,7 @@ export function ReviewActions({
   busy,
   pushDefault,
   release,
+  local,
   onApprove,
   onChanges,
   onDiscard,
@@ -171,6 +172,8 @@ export function ReviewActions({
   pushDefault: boolean;
   /** The tag Approve creates, if any. */
   release?: string;
+  /** The project is not on GitHub: Approve merges the branch in the project's folder. */
+  local?: boolean;
   onApprove: () => void;
   onChanges: () => void;
   onDiscard: () => void;
@@ -183,10 +186,17 @@ export function ReviewActions({
           type="button"
           className="btn primary flex-1"
           disabled={busy || !can.approve}
-          title={pushDefault ? "Pushes straight to the default branch" : "Pushes the branch and opens a pull request"}
+          title={
+            local
+              ? "Merges the branch into the branch checked out in the project's folder"
+              : pushDefault
+                ? "Pushes straight to the default branch"
+                : "Pushes the branch and opens a pull request"
+          }
           onClick={onApprove}
         >
-          <Icon name="check" size={14} /> {busy ? "Working…" : release ? `Approve and release ${release}` : "Approve"}
+          <Icon name="check" size={14} />{" "}
+          {busy ? "Working…" : local ? "Merge here" : release ? `Approve and release ${release}` : "Approve"}
         </button>
         <button type="button" className="btn flex-1" disabled={busy || !can.changes} onClick={onChanges}>
           Ask for changes
@@ -197,11 +207,13 @@ export function ReviewActions({
       </div>
       {can.approve ? (
         <p className="sub mx-auto mt-1.5 max-w-3xl text-center text-[11px]">
-          {release
-            ? `Approve pushes straight to the default branch and creates the tag ${release}.`
-            : pushDefault
-              ? "Approve pushes straight to the default branch."
-              : "Approve opens a pull request."}
+          {local
+            ? "This project has no GitHub remote: approving merges the branch into the project's checked-out branch."
+            : release
+              ? `Approve pushes straight to the default branch and creates the tag ${release}.`
+              : pushDefault
+                ? "Approve pushes straight to the default branch."
+                : "Approve opens a pull request."}
         </p>
       ) : null}
     </div>

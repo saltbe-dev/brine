@@ -17,10 +17,11 @@ import (
 	"github.com/LucasUltremare/brine/internal/tasks"
 )
 
-type okPublisher struct{ direct []bool }
+type okPublisher struct{ direct, local []bool }
 
 func (p *okPublisher) Publish(_ context.Context, _ store.Session, o tasks.PublishOptions) (string, error) {
 	p.direct = append(p.direct, o.Direct)
+	p.local = append(p.local, o.Local)
 	if o.Direct {
 		return "", nil
 	}
@@ -187,5 +188,25 @@ func TestTasksUnavailable(t *testing.T) {
 	ts := server(t)
 	if code, _ := call(t, ts, "GET", "/api/v1/tasks", ""); code != 409 {
 		t.Fatalf("no scheduler: %d", code)
+	}
+}
+
+func TestTaskApproveHow(t *testing.T) {
+	e := taskServer(t)
+	_, out := call(t, e.ts, "POST", "/api/v1/tasks", `{"project":"demo","prompt":"Do it"}`)
+	base := "/api/v1/tasks/" + out["id"].(string)
+	e.tick()
+	tk, _ := e.sched.St.Task(context.Background(), out["id"].(string))
+	e.finish(t, tk.SessionID)
+	e.tick()
+	if code, out := call(t, e.ts, "POST", base+"/approve", `{"how":"rebase"}`); code != 400 {
+		t.Fatalf("unknown how: %d %v", code, out)
+	}
+	code, out := call(t, e.ts, "POST", base+"/approve", `{"how":"merge"}`)
+	if code != 200 || out["status"] != "approved" {
+		t.Fatalf("merge: %d %v", code, out)
+	}
+	if len(e.pub.local) != 1 || !e.pub.local[0] {
+		t.Fatalf("publisher saw local=%v", e.pub.local)
 	}
 }

@@ -116,7 +116,7 @@ func (p *Publisher) Plan(ctx context.Context, x store.Session, to string) (Publi
 		}
 		u, ok := GitHubURL(origin)
 		if !ok {
-			return plan, fmt.Errorf("project %s's origin is not on GitHub; only GitHub is supported", proj.Name)
+			return plan, fmt.Errorf("project %s's origin is not on GitHub; only GitHub is supported: %w", proj.Name, ErrNotGitHub)
 		}
 		plan.Repo = u
 	}

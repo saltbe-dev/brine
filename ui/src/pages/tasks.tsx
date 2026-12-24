@@ -4,9 +4,21 @@ import { useFeed } from "../lib/feed";
 import { useReadOnly } from "../lib/me";
 import { navigate, type Route } from "../lib/router";
 import { CLI_LABEL, plural, type Project } from "../lib/sessions";
-import { applyTask, duration, groupTasks, STATUS_LABEL, taskStore, useTasks, type Diff, type Task } from "../lib/tasks";
+import {
+  applyTask,
+  duration,
+  groupTasks,
+  isNotGitHubError,
+  STATUS_LABEL,
+  taskErrorText,
+  taskStore,
+  useTasks,
+  type Diff,
+  type Task,
+} from "../lib/tasks";
 import { ConfirmSheet } from "../components/dialogs";
 import { Icon } from "../components/icons";
+import { Markdown } from "../components/markdown";
 import { NewTaskSheet } from "../components/new-task";
 import { Field, Sheet } from "../components/sheet";
 import { AppShell, PageTitle } from "../components/shell";
@@ -197,7 +209,7 @@ export function ReviewPage({ route, id, onError }: { route: Route; id: string; o
   const [fetched, setFetched] = useState<Task | null>(null);
   const [missing, setMissing] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [dialog, setDialog] = useState<"changes" | "discard" | null>(null);
+  const [dialog, setDialog] = useState<"changes" | "discard" | "merge" | null>(null);
   const listed = tasks.find((t) => t.id === id);
   // Old tasks are not in the list: ask for this one.
   useEffect(() => {
@@ -246,12 +258,28 @@ export function ReviewPage({ route, id, onError }: { route: Route; id: string; o
           busy={busy}
           pushDefault={!!t.to_default || !!pushDefault[t.project_id]}
           release={t.release}
-          onApprove={() => void run(api.approveTask(t.id)).catch((e: Error) => onError(e.message))}
+          local={t.publish === "local"}
+          onApprove={() =>
+            t.publish === "local"
+              ? setDialog("merge")
+              : void run(api.approveTask(t.id)).catch((e: Error) => {
+                  // The review shows this one in its own banner.
+                  if (!isNotGitHubError(e.message)) onError(e.message);
+                })
+          }
           onChanges={() => setDialog("changes")}
           onDiscard={() => setDialog("discard")}
         />
       ) : null}
-      {t && dialog === "changes" ? (
+      {t && dialog === "merge" ? (
+        <ConfirmSheet
+          title="Merge into the project's folder?"
+          body="This project is not on GitHub. The task's branch is merged into the branch checked out in the project's folder, with a merge commit. The folder must have no uncommitted changes. Nothing is pushed."
+          action="Merge"
+          onConfirm={() => void run(api.approveTask(t.id, "merge")).catch((e: Error) => onError(e.message))}
+          onClose={() => setDialog(null)}
+        />
+      ) : t && dialog === "changes" ? (
         <ChangesSheet onSend={(text) => run(api.askTaskChanges(t.id, text))} onClose={() => setDialog(null)} />
       ) : t && dialog === "discard" ? (
         <ConfirmSheet
@@ -292,7 +320,9 @@ function ReviewBody({ t }: { t: Task }) {
       {t.error ? (
         <div className="note bad" role="status">
           <Icon name="warn" size={15} />
-          <span>{t.error === "timed out" ? "It ran past its time limit and is waiting for you." : t.error}</span>
+          <span>
+            {t.error === "timed out" ? "It ran past its time limit and is waiting for you." : taskErrorText(t.error)}
+          </span>
         </div>
       ) : null}
       {t.pr_url ? (
@@ -300,6 +330,11 @@ function ReviewBody({ t }: { t: Task }) {
           <Icon name="ext" size={15} />
           <span className="trunc">Pull request: {t.pr_url}</span>
         </a>
+      ) : t.status === "approved" && t.publish === "local" ? (
+        <div className="note">
+          <Icon name="check" size={15} />
+          <span>Merged into the project's folder.</span>
+        </div>
       ) : t.status === "approved" ? (
         <div className="note">
           <Icon name="check" size={15} />
@@ -310,8 +345,10 @@ function ReviewBody({ t }: { t: Task }) {
       <section aria-label="Summary">
         <h2 className="label mb-2">Summary</h2>
         {t.summary ? (
-          // Written by the CLI: shown as plain text, never as HTML.
-          <p className="card px-4 py-3 text-[13.5px] whitespace-pre-wrap text-[var(--t2)]">{t.summary}</p>
+          // Written by the CLI: read as Markdown into React elements, never as HTML.
+          <div className="card px-4 py-3">
+            <Markdown src={t.summary} />
+          </div>
         ) : (
           <p className="sub">{t.status === "review" ? "The CLI left no summary." : "Not written yet."}</p>
         )}

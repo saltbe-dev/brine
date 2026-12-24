@@ -35,12 +35,16 @@ const keepLines = 400
 
 // State is what Settings → Updates shows.
 type State struct {
-	Version   string     `json:"version"`
-	Current   string     `json:"current,omitempty"` // commit this binary was built from
-	Branch    string     `json:"branch,omitempty"`
-	Mode      string     `json:"mode,omitempty"` // "source" or "release"
-	Supported bool       `json:"supported"`
-	Why       string     `json:"why,omitempty"` // when not supported
+	Version   string `json:"version"`
+	Current   string `json:"current,omitempty"` // commit this binary was built from
+	Branch    string `json:"branch,omitempty"`
+	Mode      string `json:"mode,omitempty"` // "source" or "release"
+	Supported bool   `json:"supported"`
+	Why       string `json:"why,omitempty"` // when not supported
+	// WhyCode and WhyArgs say it for the UI to put in words of its own:
+	// "no-checkout" (src, command), "not-source" (src), "no-bin" (exe).
+	WhyCode   string     `json:"why_code,omitempty"`
+	WhyArgs   []string   `json:"why_args,omitempty"`
 	Latest    string     `json:"latest,omitempty"`
 	Available bool       `json:"available"`
 	Notes     []string   `json:"notes,omitempty"` // what changed, newest first
@@ -113,8 +117,8 @@ func (s *Service) init() {
 			s.st.Supported, s.st.Mode = true, "release"
 			return
 		}
-		if why := s.unsupported(); why != "" {
-			s.st.Why = why
+		if why, code, args := s.unsupported(); why != "" {
+			s.st.Why, s.st.WhyCode, s.st.WhyArgs = why, code, args
 			return
 		}
 		s.st.Supported, s.st.Mode = true, "source"
@@ -131,17 +135,18 @@ func (s *Service) init() {
 	})
 }
 
-func (s *Service) unsupported() string {
+func (s *Service) unsupported() (why, code string, args []string) {
 	if fi, err := os.Stat(filepath.Join(s.Src, ".git")); err != nil || !fi.IsDir() {
-		return "This Brine is neither a release build nor installed from source (no checkout in " + s.Src + "). To switch to release updates, run: " + s.releaseCommand()
+		cmd := s.releaseCommand()
+		return "This Brine is neither a release build nor installed from source (no checkout in " + s.Src + "). To switch to release updates, run: " + cmd, "no-checkout", []string{s.Src, cmd}
 	}
 	if _, err := os.Stat(filepath.Join(s.Src, "scripts", "install.sh")); err != nil {
-		return s.Src + " is not Brine's source."
+		return s.Src + " is not Brine's source.", "not-source", []string{s.Src}
 	}
 	if _, _, ok := s.prefix(); !ok {
-		return "This brine (" + s.Exe + ") does not run from a bin folder, so the installer would not replace it."
+		return "This brine (" + s.Exe + ") does not run from a bin folder, so the installer would not replace it.", "no-bin", []string{s.Exe}
 	}
-	return ""
+	return "", "", nil
 }
 
 // prefix is the install prefix of this binary: PREFIX/bin/brine.

@@ -50,6 +50,7 @@ func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
 		"version":     s.Version,
 		"runtime":     s.Info,
 		"data_dir":    s.DataDir,
+		"image":       s.imageStatus(r.Context()),
 		"identity":    IdentityFrom(r.Context()),
 		"pairing_ttl": int(PairingTTL / time.Second),
 		"full_access": s.M.FullAccess(r.Context()),

@@ -3,7 +3,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useAccounts } from "../lib/accounts";
 import { api, type GitHubRepo, type TrashSettings } from "../lib/api";
 import { navigate } from "../lib/router";
-import { CLI_LABEL, type CLI, type Folder, type Project, type Session } from "../lib/sessions";
+import { CLI_LABEL, userProjects, type CLI, type Folder, type Project, type Session } from "../lib/sessions";
 import { CLI_COLOR } from "./cli-cube";
 import { GitHubRepoPicker } from "./github-repos";
 import { Icon } from "./icons";
@@ -45,7 +45,8 @@ export function NewSessionSheet({
   useEffect(() => {
     if (!given) api.projects().then(setFetched, (e: Error) => onError(e.message));
   }, [given, onError]);
-  const projects = given ?? fetched ?? [];
+  // Brine's own workspace is not a project to work on (unless asked for by name).
+  const projects = (given ?? fetched ?? []).filter((p) => p.name === initialProject || userProjects([p]).length);
   const accounts = useAccounts();
   const github = accounts?.find((a) => a.id === "github")?.connected ?? false;
   // Until the user picks, follow what is there: a project when there is one.

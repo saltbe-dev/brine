@@ -48,6 +48,11 @@ func (m *Manager) IsAgent(ctx context.Context, x store.Session) bool {
 	return err == nil && p.Name == AgentProject
 }
 
+// isMachine reports whether x is Brine's machine (see MachineName).
+func (m *Manager) isMachine(ctx context.Context, x store.Session) bool {
+	return x.CLI == "shell" && x.Name == MachineName && m.IsAgent(ctx, x)
+}
+
 const agentInstructions = `# Brine agent
 
 You are the Brine agent. Brine runs AI coding CLIs (Claude Code, Codex,

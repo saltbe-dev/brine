@@ -253,6 +253,16 @@ func (m *Manager) pollAttention(ctx context.Context) {
 			}
 			continue
 		}
+		if m.isMachine(ctx, x) {
+			// Brine's machine runs the chat's CLI turn by turn, non-interactively,
+			// and nobody answers there: a failed turn (signed out, usage limit)
+			// must not leave it "waiting for you". The chat shows its own errors.
+			if _, ok := m.attn.get(x.ID); ok {
+				m.attn.drop(x.ID)
+				m.emit(ctx, x)
+			}
+			continue
+		}
 		cur, known := m.attn.get(x.ID)
 		fi, err := os.Lstat(m.attentionFile(x.ID))
 		if err != nil {

@@ -3,12 +3,15 @@ import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal } from "@xterm/xterm";
 import { useEffect, useRef, useState } from "react";
-import { wsURL } from "../lib/api";
+import { imageNotReady, wsURL } from "../lib/api";
 import { signInLink } from "../lib/sign-in-link";
 import { CopyLabel, copyTitle } from "./copy";
 import { Icon } from "./icons";
 import { useCopy } from "../lib/use-copy";
 import { terminalTheme } from "./term-theme";
+
+// Colours in the text Brine writes into the terminal.
+const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");
 
 type State = "starting" | "live" | "ended" | "failed";
 
@@ -38,6 +41,7 @@ export default function SignInTerminal({
   const [link, setLink] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
   const [stuck, setStuck] = useState(false);
+  const [failedText, setFailedText] = useState("");
   useEffect(() => {
     if (!sent) return;
     const t = setTimeout(() => setStuck(true), 20_000);
@@ -98,20 +102,34 @@ export default function SignInTerminal({
     );
     sock.binaryType = "arraybuffer";
     let ended = false;
+    let output = false;
+    let startFailed = false;
+    let plain = "";
     const send = (d: string) => {
       if (sock.readyState === WebSocket.OPEN) sock.send(enc.encode(d));
     };
     sock.onmessage = (ev: MessageEvent<ArrayBuffer | string>) => {
       if (typeof ev.data === "string") {
-        const m = JSON.parse(ev.data) as { t: string };
+        const m = JSON.parse(ev.data) as { t: string; start_failed?: boolean; reason?: string; image?: string };
         if (m.t === "ready") setState("live");
-        if (m.t === "exit") ended = true;
+        if (m.t === "exit") {
+          ended = true;
+          // Brine could not start the sign-in and said why in the terminal:
+          // keep it on screen instead of closing it.
+          if (m.start_failed) {
+            startFailed = true;
+            setFailedText(m.reason === "image_missing" ? imageNotReady(m.image) : plain.replace(ANSI, "").trim());
+          }
+        }
         return;
       }
+      output = true;
       setQuiet(false);
       term.write(new Uint8Array(ev.data));
+      const chunk = dec.decode(ev.data, { stream: true });
+      plain = (plain + chunk).slice(-4096);
       if (guided) {
-        tail = (tail + dec.decode(ev.data, { stream: true })).slice(-16_384);
+        tail = (tail + chunk).slice(-16_384);
         const url = signInLink(tail);
         if (url) setLink(url);
       }
@@ -119,7 +137,9 @@ export default function SignInTerminal({
     sock.onerror = () => setState("failed");
     sock.onclose = () => {
       setState((s) => (s === "starting" && !ended ? "failed" : "ended"));
-      endRef.current();
+      // A sign-in that closed without a word stays on screen with its
+      // explanation (and a way back); ending it here would hide it.
+      if (output && !startFailed) endRef.current();
     };
     term.onData(send);
     term.onResize(({ cols, rows }) => {
@@ -159,6 +179,7 @@ export default function SignInTerminal({
             ? "Still starting the sign-in container… The first time can take a few minutes (Podman prepares the image once)."
             : "Starting the sign-in…";
 
+  const silent = ((state === "ended" || state === "failed") && quiet) || !!failedText;
   const box = (
     <div className="overflow-hidden rounded-[var(--r-md)] border border-[var(--line)] bg-[var(--term-bg)]">
       <div className="relative h-[300px] sm:h-[340px]">
@@ -208,11 +229,24 @@ export default function SignInTerminal({
     </div>
   );
 
-  if (!guided) return box;
+  const back = silent ? (
+    <button type="button" className="btn wide" onClick={() => endRef.current()}>
+      Back
+    </button>
+  ) : null;
+
+  if (!guided)
+    return (
+      <div className="space-y-3">
+        {box}
+        {back}
+      </div>
+    );
 
   const live = state === "live" && !quiet;
-  const guide =
-    state !== "live" || quiet
+  const guide = failedText
+    ? failedText
+    : state !== "live" || quiet
       ? status
       : stuck
         ? "Still not connected. Open “Show terminal” below to see what the sign-in says."
@@ -232,35 +266,38 @@ export default function SignInTerminal({
           <Icon name="ext" size={15} /> Open sign-in page
         </a>
       ) : null}
-      <form
-        className="flex items-center gap-1.5"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const c = code.replace(/\s+/g, "");
-          if (!c) return;
-          io.current.send(c);
-          // A separate Enter, after the CLI has taken the text.
-          setTimeout(() => io.current.send("\r"), 150);
-          setCode("");
-          setSent(true);
-          setStuck(false);
-        }}
-      >
-        <input
-          className="field mono min-w-0 flex-1"
-          value={code}
-          onChange={(e) => setCode(e.target.value)}
-          placeholder={codeField}
-          aria-label={codeField}
-          autoComplete="off"
-          autoCapitalize="none"
-          spellCheck={false}
-          disabled={!live}
-        />
-        <button type="submit" className="btn primary" disabled={!live || !code.trim()}>
-          Send
-        </button>
-      </form>
+      {failedText ? null : (
+        <form
+          className="flex items-center gap-1.5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const c = code.replace(/\s+/g, "");
+            if (!c) return;
+            io.current.send(c);
+            // A separate Enter, after the CLI has taken the text.
+            setTimeout(() => io.current.send("\r"), 150);
+            setCode("");
+            setSent(true);
+            setStuck(false);
+          }}
+        >
+          <input
+            className="field mono min-w-0 flex-1"
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            placeholder={codeField}
+            aria-label={codeField}
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            disabled={!live}
+          />
+          <button type="submit" className="btn primary" disabled={!live || !code.trim()}>
+            Send
+          </button>
+        </form>
+      )}
+      {back}
       <details className="sub">
         <summary className="cursor-pointer">Show terminal</summary>
         <div className="mt-2">{box}</div>

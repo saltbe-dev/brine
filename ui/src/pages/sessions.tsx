@@ -369,7 +369,18 @@ function SessionCard({
         <CliCube cli={s.cli} status={s.status} fresh={fresh} />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-[7px]">
-            <h3 className="name trunc">{s.name}</h3>
+            <h3 className="name trunc">
+              <button
+                type="button"
+                className="trunc block max-w-full cursor-pointer p-0 text-left hover:underline disabled:cursor-default disabled:no-underline"
+                style={{ font: "inherit", color: "inherit", background: "none", border: 0 }}
+                onClick={open}
+                disabled={s.status === "creating"}
+                title={s.name}
+              >
+                {s.name}
+              </button>
+            </h3>
             {s.project === AGENT_PROJECT ? (
               <span className="tag" title="The Brine agent: it drives your other sessions">
                 agent

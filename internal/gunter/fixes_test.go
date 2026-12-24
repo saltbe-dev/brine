@@ -216,6 +216,12 @@ func TestFixFlow(t *testing.T) {
 		t.Fatal("merged into an unrelated branch")
 	}
 	run(t, proj, "checkout", "-q", "main")
+	// The dialog names the branch checked out, not Gunter's base commit.
+	listed := f.m.Fixes(ctx)
+	f.m.FixTargets(ctx, h, listed)
+	if len(listed) != 1 || listed[0].Target != "main" {
+		t.Fatalf("target: %+v", listed)
+	}
 	if _, err := f.m.Approve(ctx, h, job, "merge", "user"); err != nil {
 		t.Fatal(err)
 	}
@@ -225,6 +231,9 @@ func TestFixFlow(t *testing.T) {
 	fx, _ = f.m.Fix(ctx, job)
 	f.g.mu.Lock()
 	defer f.g.mu.Unlock()
+	if fx.MergedInto != "main" {
+		t.Fatalf("merged into %q", fx.MergedInto)
+	}
 	if fx.Status != StatusApproved || len(f.g.approved) != 1 || f.g.approved[0] != job {
 		t.Fatalf("approved: %+v %v", fx, f.g.approved)
 	}

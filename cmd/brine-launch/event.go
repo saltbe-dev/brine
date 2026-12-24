@@ -159,7 +159,10 @@ func stateFor(source string, in hookInput) string {
 }
 
 func eventCmd(args []string, stdin io.Reader) {
-	if len(args) == 0 {
+	// A chat turn runs a CLI non-interactively in Brine's machine: nobody
+	// answers there, so its hooks (a failed turn is "StopFailure") must not
+	// mark the machine as waiting for the user.
+	if len(args) == 0 || os.Getenv("BRINE_CHAT") == "1" {
 		return
 	}
 	source := args[0]

@@ -19,6 +19,7 @@ import { VicentHost, VicentPage } from "./components/vicent";
 import { ChipHost, ChipPage } from "./components/chip-tab";
 import { GunterPage } from "./components/gunter";
 import { ReviewHost } from "./components/bridge";
+import { ImageBanner } from "./components/image-banner";
 import { setMe, useReadOnly } from "./lib/me";
 import { useNotifications } from "./lib/notify";
 
@@ -118,6 +119,7 @@ export function App() {
         <>
           <Notifier />
           <ReadOnlyBanner />
+          <ImageBanner />
           {/* Kept across tabs, so coming back to Vicent does not load it again. */}
           <VicentHost route={route} />
           <ChipHost route={route} />

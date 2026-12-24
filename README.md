@@ -144,7 +144,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
 
 ```sh
 go test ./...                                         # unit tests, no runtime needed
-docker build -f image/Dockerfile -t brine-base:dev .  # or: podman build ...
+docker buildx build --load -f image/Dockerfile -t brine-base:dev .  # or: podman build ...
 go run ./cmd/brine up                                 # daemon (foreground)
 go run ./cmd/brine project add ~/code/my-repo
 go run ./cmd/brine session new --project my-repo --cli shell
@@ -154,6 +154,20 @@ go run ./cmd/brine ui --open                          # sign in to the web UI on
 go run ./cmd/brine ask                                # the Brine agent, in this terminal
 go run ./cmd/brine mcp add                            # let your own Claude Code, Codex or Gemini CLI drive Brine
 ```
+
+The image's Dockerfile uses `COPY --chmod`, so Docker needs BuildKit (`docker buildx`;
+Docker Desktop, OrbStack and recent Docker Engine have it, Colima needs the `docker-buildx`
+plugin). A plain legacy `docker build` fails on that line. Podman builds it as is. The easy
+path skips the build: pull the published image of your version and point `BRINE_IMAGE` at it:
+
+```sh
+docker pull ghcr.io/saltbe-dev/brine-base:<version>   # the version `brine version` prints
+BRINE_IMAGE=ghcr.io/saltbe-dev/brine-base:<version> go run ./cmd/brine up
+```
+
+On macOS with Colima, only your home folder is shared with containers: keep Brine's data
+folder and your projects under it (a folder in `/private/tmp` fails with "bind source path
+does not exist"). `brine doctor` warns about it.
 
 `brine mcp add` registers `brine mcp stdio` with the CLIs installed on this computer. That
 command speaks MCP on stdin and stdout and gets the token from the daemon, so there is none to

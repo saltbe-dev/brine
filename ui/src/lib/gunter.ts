@@ -77,6 +77,10 @@ export interface GunterFix {
   ready?: { head: string; title: string; body: string; diffstat: string };
   help?: { title: string; attempts: string[] | null };
   pr?: string;
+  /** The branch a merge would go into now (Gunter's `base` is a commit id). */
+  target?: string;
+  /** The branch the fix was merged into. */
+  merged_into?: string;
   updated: string;
 }
 
@@ -114,6 +118,8 @@ function start(): void {
   feed.on("gunter.status", (d) => {
     if (value !== "off") set(merge(value, d as Partial<GunterStatus>));
   });
+  // Its project list is Brine's: a project added, changed or removed changes it.
+  for (const e of ["project.added", "project.updated", "project.removed"]) feed.on(e, () => void refreshGunter());
   feed.subscribe(() => {
     const c = feed.getSnapshot().connected;
     if (c && !wasConnected) void refreshGunter();

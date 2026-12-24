@@ -45,6 +45,20 @@ export function NewTaskSheet({
   const [error, setError] = useState<string | null>(null);
   const chosen = project || projects[0]?.name || "";
   const account = accounts?.find((a) => a.id === cli);
+  // A project that is not on GitHub: approving merges the branch here.
+  const [local, setLocal] = useState(false);
+  useEffect(() => {
+    setLocal(false);
+    if (!chosen) return;
+    let live = true;
+    api
+      .projectPublish(chosen)
+      .then((r) => live && setLocal(r.publish === "local"))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [chosen]);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -80,6 +94,11 @@ export function NewTaskSheet({
                 </option>
               ))}
             </select>
+            {local ? (
+              <p className="sub mt-1.5" role="status">
+                This project has no GitHub remote: approving will merge the task into its checked-out branch here.
+              </p>
+            ) : null}
           </Field>
           <Field label="What should it do?" hint="The first line becomes the title.">
             <textarea

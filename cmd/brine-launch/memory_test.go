@@ -29,13 +29,26 @@ func TestBriefInEachCLI(t *testing.T) {
 	}
 
 	// Claude Code (and a local session, which is Claude Code): its system prompt.
-	argv := withBrief("claude", got, []string{"claude"})
+	argv := withBrief("claude", got, false, []string{"claude"})
 	if len(argv) != 3 || argv[1] != "--append-system-prompt" || !strings.HasSuffix(argv[2], brief) {
 		t.Fatalf("claude: %q", argv)
 	}
 
+	// While memory is on, Claude Code is also told to use Brine's memory, with or without a brief.
+	argv = withBrief("claude", got, true, []string{"claude"})
+	if len(argv) != 3 || !strings.HasPrefix(argv[2], memoryNote) || !strings.HasSuffix(argv[2], brief) {
+		t.Fatalf("claude with memory: %q", argv)
+	}
+	argv = withBrief("claude", "", true, []string{"claude"})
+	if len(argv) != 3 || argv[1] != "--append-system-prompt" || argv[2] != memoryNote {
+		t.Fatalf("claude without a brief: %q", argv)
+	}
+	if argv = withBrief("codex", "", true, []string{"codex"}); len(argv) != 1 {
+		t.Fatalf("codex without a brief: %q", argv)
+	}
+
 	// Codex: developer instructions, a TOML string Codex reads back as is.
-	argv = withBrief("codex", got, []string{"codex"})
+	argv = withBrief("codex", got, false, []string{"codex"})
 	if len(argv) != 3 || argv[1] != "-c" || !strings.HasPrefix(argv[2], "developer_instructions=") {
 		t.Fatalf("codex: %q", argv)
 	}
@@ -53,7 +66,7 @@ func TestBriefInEachCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = os.WriteFile(filepath.Join(home, ".gemini", "settings.json"), []byte(`{"context":{"fileName":"AGENTS.md"},"ui":{"theme":"x"}}`), 0o600)
-	if argv := withBrief("gemini", got, []string{"gemini"}); len(argv) != 1 {
+	if argv := withBrief("gemini", got, false, []string{"gemini"}); len(argv) != 1 {
 		t.Fatalf("gemini argv: %q", argv)
 	}
 	b, err := os.ReadFile(filepath.Join(home, ".gemini", briefFile))
@@ -67,22 +80,22 @@ func TestBriefInEachCLI(t *testing.T) {
 	if !slices.Equal(names, []any{"AGENTS.md", briefFile}) || s["ui"] == nil {
 		t.Fatalf("gemini settings: %s", b)
 	}
-	withBrief("gemini", got, []string{"gemini"}) // twice: listed once
+	withBrief("gemini", got, false, []string{"gemini"}) // twice: listed once
 	b, _ = os.ReadFile(filepath.Join(home, ".gemini", "settings.json"))
 	if strings.Count(string(b), briefFile) != 1 {
 		t.Fatalf("listed twice: %s", b)
 	}
 	// No brief at the next start: the old one goes.
-	withBrief("gemini", "", []string{"gemini"})
+	withBrief("gemini", "", false, []string{"gemini"})
 	if _, err := os.Stat(filepath.Join(home, ".gemini", briefFile)); !os.IsNotExist(err) {
 		t.Fatalf("old brief kept: %v", err)
 	}
 
 	// Antigravity reads it in the MCP instructions; no brief, nothing added.
-	if argv := withBrief("antigravity", got, []string{"agy"}); len(argv) != 1 {
+	if argv := withBrief("antigravity", got, false, []string{"agy"}); len(argv) != 1 {
 		t.Fatalf("antigravity: %q", argv)
 	}
-	if argv := withBrief("claude", "", []string{"claude"}); len(argv) != 1 {
+	if argv := withBrief("claude", "", false, []string{"claude"}); len(argv) != 1 {
 		t.Fatalf("empty brief: %q", argv)
 	}
 }

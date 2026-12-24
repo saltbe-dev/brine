@@ -34,6 +34,20 @@ import type {
   SettingsFile,
 } from "./bridge";
 
+/** The one message for a session image that is not here, whatever the runtime said. */
+export function imageNotReady(image?: string): string {
+  return image
+    ? `The session image ${image} isn't ready. Run \`brine doctor\` on the computer running Brine.`
+    : "The session image isn't ready. Run `brine doctor` on the computer running Brine.";
+}
+
+/** Whether a runtime's raw error is about a session image that is missing. */
+export function isMissingImageText(msg: string): boolean {
+  return /no such image|unable to find image|image not known|pull access denied|manifest unknown|repository does not exist/i.test(
+    msg,
+  );
+}
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -68,10 +82,11 @@ async function call<T>(method: string, path: string, body?: unknown, timeoutMs?:
   }
   if (!res.ok) {
     let msg = `HTTP ${res.status}`;
-    let j: { error?: string } | undefined;
+    let j: { error?: string; code?: string; image?: string } | undefined;
     try {
-      j = (await res.json()) as { error?: string };
+      j = (await res.json()) as { error?: string; code?: string; image?: string };
       if (j.error) msg = j.error;
+      if (j.code === "image_missing") msg = imageNotReady(j.image);
     } catch {
       /* not JSON */
     }
@@ -137,6 +152,8 @@ export interface Settings {
   version: string;
   runtime: { Backend: string; Flavor: string; Rootless: boolean; Version: string };
   data_dir: string;
+  /** The session image: its name, and whether it exists on this computer. */
+  image?: { name: string; ready: boolean };
   identity: Identity;
   pairing_ttl: number;
   full_access: boolean;
@@ -215,6 +232,9 @@ export interface UpdateState {
   mode?: "source" | "release";
   supported: boolean;
   why?: string;
+  /** Why it is not supported, as a code with its values: see whyText in settings.tsx. */
+  why_code?: "no-checkout" | "not-source" | "no-bin";
+  why_args?: string[];
   latest?: string;
   available: boolean;
   notes?: string[];
@@ -716,7 +736,11 @@ export const api = {
   createTask: (t: NewTask) => call<Task>("POST", "/api/v1/tasks", t),
   taskDiff: (t: string) => call<Diff>("GET", `/api/v1/tasks/${id(t)}/diff`, undefined, 90_000),
   /** Commits leftovers, pushes and opens a pull request (or pushes to the default branch). */
-  approveTask: (t: string) => call<Task>("POST", `/api/v1/tasks/${id(t)}/approve`, undefined, 6 * 60_000),
+  approveTask: (t: string, how?: "merge" | "pr") =>
+    call<Task>("POST", `/api/v1/tasks/${id(t)}/approve`, how ? { how } : undefined, 6 * 60_000),
+  /** Where approving a task of the project sends the work (see Task.publish). */
+  projectPublish: (project: string) =>
+    call<{ publish: "github" | "local" }>("GET", `/api/v1/projects/${id(project)}/publish`),
   askTaskChanges: (t: string, text: string) => call<Task>("POST", `/api/v1/tasks/${id(t)}/changes`, { text }),
   discardTask: (t: string) => call<Task>("POST", `/api/v1/tasks/${id(t)}/discard`),
   /** "Push straight to the default branch" for a project's tasks. */
