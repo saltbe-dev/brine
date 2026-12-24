@@ -41,7 +41,14 @@ export function GunterNav({ current, go }: { current: boolean; go: (path: string
     <button type="button" className="nav" aria-current={current ? "page" : undefined} onClick={() => go("/gunter")}>
       <Icon name="shield" />
       <span className="trunc">Gunter</span>
-      {dot ? <span className="count c-red ml-auto" title="Gunter is on but not reachable" /> : null}
+      {dot ? (
+        <span
+          className="ml-auto h-2 w-2 shrink-0 rounded-full bg-[var(--danger)]"
+          role="img"
+          title="Gunter is on but not reachable"
+          aria-label="Gunter is on but not reachable"
+        />
+      ) : null}
     </button>
   );
 }
