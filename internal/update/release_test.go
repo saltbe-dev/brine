@@ -149,6 +149,8 @@ func TestReleaseCommand(t *testing.T) {
 	s = &Service{Version: "0.1.0-dev", Src: t.TempDir(), Exe: "/usr/local/bin/brine", Runtime: "podman"}
 	if st := s.State(); st.Supported || !strings.Contains(st.Why, want) {
 		t.Fatalf("why: %q", st.Why)
+	} else if st.WhyCode != "no-checkout" || len(st.WhyArgs) != 2 || st.WhyArgs[1] != want {
+		t.Fatalf("why code: %q %q", st.WhyCode, st.WhyArgs)
 	}
 }
 

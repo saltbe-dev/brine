@@ -1732,5 +1732,8 @@
   "What": "Qué es",
   "Open problems": "Problemas abiertos",
   "No projects to turn Gunter on for. Add one under Projects.": "No hay proyectos para activar Gunter. Agrega uno en Proyectos.",
-  "Merged into {0}": "Fusionado en {0}"
+  "Merged into {0}": "Fusionado en {0}",
+  "This Brine is neither a release build nor installed from source (no checkout in {0}). To switch to release updates, run: {1}": "Este Brine no es una versión publicada ni se instaló desde el código fuente (no hay checkout en {0}). Para pasar a las actualizaciones de versiones publicadas, ejecuta: {1}",
+  "{0} is not Brine's source.": "{0} no es el código fuente de Brine.",
+  "This brine ({0}) does not run from a bin folder, so the installer would not replace it.": "Este brine ({0}) no se ejecuta desde una carpeta bin, así que el instalador no lo reemplazaría."
 }

@@ -215,6 +215,9 @@ export interface UpdateState {
   mode?: "source" | "release";
   supported: boolean;
   why?: string;
+  /** Why it is not supported, as a code with its values: see whyText in settings.tsx. */
+  why_code?: "no-checkout" | "not-source" | "no-bin";
+  why_args?: string[];
   latest?: string;
   available: boolean;
   notes?: string[];

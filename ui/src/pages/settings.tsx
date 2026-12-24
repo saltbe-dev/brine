@@ -10,6 +10,7 @@ import {
   type PairCode,
   type SaltbeStatus,
   type Settings,
+  type UpdateState,
   type Usage,
   type WatchSettings,
 } from "../lib/api";
@@ -220,6 +221,21 @@ function useCountdown(until: string | undefined): number {
     return () => clearInterval(t);
   }, [until]);
   return until ? Math.max(0, Math.round((Date.parse(until) - now) / 1000)) : 0;
+}
+
+/** Why this Brine cannot update itself, in the language of the screen. */
+function whyText(u: UpdateState): string {
+  const [a = "", b = ""] = u.why_args ?? [];
+  switch (u.why_code) {
+    case "no-checkout":
+      return `This Brine is neither a release build nor installed from source (no checkout in ${a}). To switch to release updates, run: ${b}`;
+    case "not-source":
+      return `${a} is not Brine's source.`;
+    case "no-bin":
+      return `This brine (${a}) does not run from a bin folder, so the installer would not replace it.`;
+    default:
+      return u.why ?? "";
+  }
 }
 
 function DevicesTab({ onError }: { onError: (m: string) => void }) {
@@ -1729,7 +1745,7 @@ function UpdatesTab({ onError }: { onError: (m: string) => void }) {
             u.updated_from ? (
               <>Updated from {shortCommit(u.updated_from)}.</>
             ) : !u.supported ? (
-              u.why
+              whyText(u)
             ) : u.checking ? (
               "Checking…"
             ) : u.check_error ? (
