@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -84,6 +85,10 @@ func doctorCmd(args []string) error {
 	}
 
 	data := paths.DataDir()
+	if outsideShared(info.Flavor, runtime.GOOS, data) {
+		warn("Data folder "+data+" is outside the folders "+info.Flavor+" shares with its containers (only your home folder by default).",
+			"Sessions fail with \"bind source path does not exist\". Use a data folder under your home (BRINE_DATA), or share this folder in the runtime's settings.")
+	}
 	if st, err := os.Stat(data); err != nil {
 		warn("Data folder "+data+" does not exist yet.", "It is made on the first `brine up`.")
 	} else if st.Mode().Perm()&0o077 != 0 {
@@ -101,14 +106,18 @@ func doctorCmd(args []string) error {
 			Name      string `json:"name"`
 			Connected bool   `json:"connected"`
 		}
-		if wsl {
-			var projs []struct {
-				Name     string `json:"name"`
-				HostPath string `json:"host_path"`
-			}
+		var projs []struct {
+			Name     string `json:"name"`
+			HostPath string `json:"host_path"`
+		}
+		if wsl || info.Flavor == "colima" {
 			if err := newClient().do("GET", "/api/v1/projects", nil, &projs); err == nil {
 				for _, p := range projs {
-					if strings.HasPrefix(p.HostPath, "/mnt/") {
+					if outsideShared(info.Flavor, runtime.GOOS, p.HostPath) {
+						warn("Project "+p.Name+" ("+p.HostPath+") is outside the folders "+info.Flavor+" shares with its containers.",
+							"Sessions of this project fail with \"bind source path does not exist\". Move it under your home folder, or share it in the runtime's settings.")
+					}
+					if wsl && strings.HasPrefix(p.HostPath, "/mnt/") {
 						warn("Project "+p.Name+" lives on the Windows disk ("+p.HostPath+"): sessions there are slow.",
 							"Clone it inside WSL instead (for example under ~/code) and add that folder.")
 					}
@@ -140,4 +149,35 @@ func doctorCmd(args []string) error {
 	}
 	fmt.Println("Ready.")
 	return nil
+}
+
+// outsideShared reports whether dir is somewhere the container runtime cannot
+// mount, so a session there fails with "bind source path does not exist". Only
+// Colima on macOS is that strict: it shares the home folder and nothing else
+// (Docker Desktop and OrbStack share /Users, /Volumes, /private and /tmp). It
+// is a cheap, best-effort path check and only ever a warning.
+func outsideShared(flavor, goos, dir string) bool {
+	if goos != "darwin" || flavor != "colima" || dir == "" {
+		return false
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return false
+	}
+	within := func(p string) bool {
+		rel, err := filepath.Rel(home, p)
+		return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	}
+	if within(dir) {
+		return false
+	}
+	// A path under home reached through a symlink (or the reverse) is shared by
+	// where it really is.
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		if rh, err := filepath.EvalSymlinks(home); err == nil {
+			home = rh
+		}
+		return !within(real)
+	}
+	return true
 }
