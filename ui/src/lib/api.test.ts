@@ -9,3 +9,13 @@ describe("wsURL", () => {
     expect(wsURL("/x", { protocol: "https:", host: "brine.example.ts.net" })).toBe("wss://brine.example.ts.net/x");
   });
 });
+
+describe("missing session image", () => {
+  it("recognises the runtimes' raw complaints", async () => {
+    const { isMissingImageText, imageNotReady } = await import("./api");
+    expect(isMissingImageText("pull access denied for brine-base, repository does not exist")).toBe(true);
+    expect(isMissingImageText("Unable to find image 'x' locally")).toBe(true);
+    expect(isMissingImageText("bind source path does not exist")).toBe(false);
+    expect(imageNotReady("brine-base:dev")).toContain("brine-base:dev");
+  });
+});

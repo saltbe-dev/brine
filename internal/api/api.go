@@ -102,6 +102,7 @@ type Server struct {
 	GunterHooks gunter.Hooks
 
 	viewers viewers
+	probe   imageProbe
 }
 
 func (s *Server) log(msg string, args ...any) {
@@ -112,6 +113,7 @@ func (s *Server) log(msg string, args ...any) {
 
 // Handler returns the routes.
 func (s *Server) Handler() http.Handler {
+	sessionImage.Store(s.Image)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/health", s.health)
 	mux.HandleFunc("GET /api/v1/projects", s.listProjects)
@@ -264,6 +266,14 @@ func writeErr(w http.ResponseWriter, err error) {
 	case errors.Is(err, session.ErrLimit):
 		code = http.StatusTooManyRequests
 	}
+	if code == http.StatusInternalServerError && isMissingImage(err.Error()) {
+		img, _ := sessionImage.Load().(string)
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{
+			"error": "The session image " + img + " isn't ready. Run `brine doctor` on the computer running Brine.",
+			"code":  imageCode, "image": img,
+		})
+		return
+	}
 	writeJSON(w, code, map[string]string{"error": err.Error()})
 }
 
@@ -281,7 +291,7 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	if s.Hub != nil {
 		seq = s.Hub.Seq()
 	}
-	writeJSON(w, 200, map[string]any{"ok": true, "version": s.Version, "runtime": s.Info, "image": s.Image, "listen": s.Listen, "seq": seq})
+	writeJSON(w, 200, map[string]any{"ok": true, "version": s.Version, "runtime": s.Info, "image": s.Image, "image_ready": s.imageReady(r.Context()), "listen": s.Listen, "seq": seq})
 }
 
 func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {

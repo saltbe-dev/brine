@@ -34,6 +34,20 @@ import type {
   SettingsFile,
 } from "./bridge";
 
+/** The one message for a session image that is not here, whatever the runtime said. */
+export function imageNotReady(image?: string): string {
+  return image
+    ? `The session image ${image} isn't ready. Run \`brine doctor\` on the computer running Brine.`
+    : "The session image isn't ready. Run `brine doctor` on the computer running Brine.";
+}
+
+/** Whether a runtime's raw error is about a session image that is missing. */
+export function isMissingImageText(msg: string): boolean {
+  return /no such image|unable to find image|image not known|pull access denied|manifest unknown|repository does not exist/i.test(
+    msg,
+  );
+}
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -68,10 +82,11 @@ async function call<T>(method: string, path: string, body?: unknown, timeoutMs?:
   }
   if (!res.ok) {
     let msg = `HTTP ${res.status}`;
-    let j: { error?: string } | undefined;
+    let j: { error?: string; code?: string; image?: string } | undefined;
     try {
-      j = (await res.json()) as { error?: string };
+      j = (await res.json()) as { error?: string; code?: string; image?: string };
       if (j.error) msg = j.error;
+      if (j.code === "image_missing") msg = imageNotReady(j.image);
     } catch {
       /* not JSON */
     }
@@ -137,6 +152,8 @@ export interface Settings {
   version: string;
   runtime: { Backend: string; Flavor: string; Rootless: boolean; Version: string };
   data_dir: string;
+  /** The session image: its name, and whether it exists on this computer. */
+  image?: { name: string; ready: boolean };
   identity: Identity;
   pairing_ttl: number;
   full_access: boolean;

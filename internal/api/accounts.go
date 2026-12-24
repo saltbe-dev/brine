@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -184,8 +185,12 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		_ = conn.Write(ctx, websocket.MessageBinary, []byte("\r\n\x1b[31mBrine could not start the sign-in:\x1b[0m\r\n"+
 			strings.ReplaceAll(err.Error(), "\n", "\r\n")+"\r\n\r\nRun `brine doctor` on the computer running Brine to check the container runtime.\r\n"))
-		_ = conn.Write(ctx, websocket.MessageText, []byte(`{"t":"exit","code":1}`))
+		_ = conn.Write(ctx, websocket.MessageText, []byte(`{"t":"exit","code":1,"start_failed":true}`))
 		conn.Close(websocket.StatusNormalClosure, "")
+	}
+	if !s.imageReady(r.Context()) {
+		fail(fmt.Errorf("the session image %s isn't here, so the sign-in container cannot start", s.Image))
+		return
 	}
 	spec, err := s.loginSpec(r.Context(), id)
 	if err != nil {

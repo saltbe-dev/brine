@@ -5,7 +5,7 @@
 // plain text: never as HTML, never as a link.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "../brand";
-import { api, ApiError } from "../lib/api";
+import { api, ApiError, imageNotReady, isMissingImageText } from "../lib/api";
 import { useFeedEvent } from "../lib/feed";
 import {
   fixNeedsYou,
@@ -202,7 +202,9 @@ function StatusCard({ s, onError }: { s: GunterStatus; onError: OnError }) {
           />
         ) : null}
       </div>
-      {s.message && bad ? <p className="c-red font-mono text-[11.5px]">{s.message}</p> : null}
+      {s.message && bad ? (
+        <p className="c-red font-mono text-[11.5px]">{isMissingImageText(s.message) ? imageNotReady() : s.message}</p>
+      ) : null}
       {s.health?.killed ? (
         <p className="c-red text-[12.5px]">The global kill switch is on: every call is denied.</p>
       ) : null}
