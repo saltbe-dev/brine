@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -189,7 +188,13 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 		conn.Close(websocket.StatusNormalClosure, "")
 	}
 	if !s.imageReady(r.Context()) {
-		fail(fmt.Errorf("the session image %s isn't here, so the sign-in container cannot start", s.Image))
+		// The UI words this one itself, in the person's language.
+		s.log("sign-in failed to start", "account", id, "err", "session image missing", "image", s.Image)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		msg, _ := json.Marshal(map[string]any{"t": "exit", "code": 1, "start_failed": true, "reason": "image_missing", "image": s.Image})
+		_ = conn.Write(ctx, websocket.MessageText, msg)
+		conn.Close(websocket.StatusNormalClosure, "")
 		return
 	}
 	spec, err := s.loginSpec(r.Context(), id)

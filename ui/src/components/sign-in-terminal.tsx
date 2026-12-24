@@ -3,7 +3,7 @@ import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal } from "@xterm/xterm";
 import { useEffect, useRef, useState } from "react";
-import { wsURL } from "../lib/api";
+import { imageNotReady, wsURL } from "../lib/api";
 import { signInLink } from "../lib/sign-in-link";
 import { CopyLabel, copyTitle } from "./copy";
 import { Icon } from "./icons";
@@ -110,7 +110,7 @@ export default function SignInTerminal({
     };
     sock.onmessage = (ev: MessageEvent<ArrayBuffer | string>) => {
       if (typeof ev.data === "string") {
-        const m = JSON.parse(ev.data) as { t: string; start_failed?: boolean };
+        const m = JSON.parse(ev.data) as { t: string; start_failed?: boolean; reason?: string; image?: string };
         if (m.t === "ready") setState("live");
         if (m.t === "exit") {
           ended = true;
@@ -118,7 +118,7 @@ export default function SignInTerminal({
           // keep it on screen instead of closing it.
           if (m.start_failed) {
             startFailed = true;
-            setFailedText(plain.replace(ANSI, "").trim());
+            setFailedText(m.reason === "image_missing" ? imageNotReady(m.image) : plain.replace(ANSI, "").trim());
           }
         }
         return;
@@ -266,35 +266,37 @@ export default function SignInTerminal({
           <Icon name="ext" size={15} /> Open sign-in page
         </a>
       ) : null}
-      <form
-        className="flex items-center gap-1.5"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const c = code.replace(/\s+/g, "");
-          if (!c) return;
-          io.current.send(c);
-          // A separate Enter, after the CLI has taken the text.
-          setTimeout(() => io.current.send("\r"), 150);
-          setCode("");
-          setSent(true);
-          setStuck(false);
-        }}
-      >
-        <input
-          className="field mono min-w-0 flex-1"
-          value={code}
-          onChange={(e) => setCode(e.target.value)}
-          placeholder={codeField}
-          aria-label={codeField}
-          autoComplete="off"
-          autoCapitalize="none"
-          spellCheck={false}
-          disabled={!live}
-        />
-        <button type="submit" className="btn primary" disabled={!live || !code.trim()}>
-          Send
-        </button>
-      </form>
+      {failedText ? null : (
+        <form
+          className="flex items-center gap-1.5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const c = code.replace(/\s+/g, "");
+            if (!c) return;
+            io.current.send(c);
+            // A separate Enter, after the CLI has taken the text.
+            setTimeout(() => io.current.send("\r"), 150);
+            setCode("");
+            setSent(true);
+            setStuck(false);
+          }}
+        >
+          <input
+            className="field mono min-w-0 flex-1"
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            placeholder={codeField}
+            aria-label={codeField}
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            disabled={!live}
+          />
+          <button type="submit" className="btn primary" disabled={!live || !code.trim()}>
+            Send
+          </button>
+        </form>
+      )}
       {back}
       <details className="sub">
         <summary className="cursor-pointer">Show terminal</summary>

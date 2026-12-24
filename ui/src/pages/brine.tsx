@@ -23,6 +23,7 @@ import {
   type ChatPart,
   type ChatThread,
 } from "../lib/chat";
+import { imageNotReady, isMissingImageText } from "../lib/api";
 import { addChatFile, filesIn, pickFiles } from "../lib/files";
 import { dock, useDock } from "../lib/brine-dock";
 import { useFeed } from "../lib/feed";
@@ -660,6 +661,8 @@ export function BrineReply({
                     Connect one in Settings → Accounts
                   </a>
                 </>
+              ) : isMissingImageText(m.error) ? (
+                imageNotReady()
               ) : (
                 m.error
               )}
