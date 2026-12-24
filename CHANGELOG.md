@@ -3,6 +3,12 @@
 Brine's notable changes. Versions are tagged when a release is made; until then the next
 version is listed as unreleased.
 
+## 0.13.4 (2026-12-24)
+
+- **Gunter starts again on Podman when Brine runs as root.** Since 0.13.2 its container failed
+  with "crun: write: No space left on device": Podman copied the image's `/root` into the small
+  folder laid over it. The disk was never full.
+
 ## 0.13.3 (2026-12-24)
 
 - **A missing session image says so.** A banner names the image and points to `brine doctor`,

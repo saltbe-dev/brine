@@ -180,7 +180,14 @@ func runArgs(s Spec, podman, rootless bool, head []string) ([]string, error) {
 		// The image's /root is 0700, so the container user could not reach a
 		// folder mounted inside it at its own path (Gunter's project roots when
 		// Brine runs as root). An empty one that can be crossed goes over it.
-		args = append(args, "--tmpfs", rootHome+":rw,noexec,nosuid,nodev,size=1m,mode=0755")
+		// Podman copies what the image has at a tmpfs's path into it; the
+		// image's /root holds far more than 1 MB, so the copy fails with "No
+		// space left on device". Only the empty folder is wanted here.
+		opts := "rw,noexec,nosuid,nodev,size=1m,mode=0755"
+		if podman {
+			opts += ",notmpcopyup"
+		}
+		args = append(args, "--tmpfs", rootHome+":"+opts)
 	}
 	if s.HostLoopback && podman && rootless {
 		args = append(args, "--network", "slirp4netns:allow_host_loopback=true")
