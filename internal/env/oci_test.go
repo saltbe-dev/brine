@@ -58,6 +58,32 @@ func TestMountsInsideRootHomeCanBeReached(t *testing.T) {
 	}
 }
 
+// Podman copies the image's /root (tens of MB) into the 1 MB tmpfs laid over
+// it unless told not to, and the container then fails to start with "No space
+// left on device". Docker never copies and would refuse the option.
+func TestRootHomeTmpfsNoCopyUp(t *testing.T) {
+	for _, podman := range []bool{true, false} {
+		s := spec()
+		s.Mounts = []Mount{{Source: "/srv/app", Target: "/root/.local/share/brine/repos/me/app"}}
+		args, err := CreateArgs(s, podman, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for i, a := range args {
+			if a == "--tmpfs" && strings.HasPrefix(args[i+1], "/root:") {
+				found = true
+				if got := strings.Contains(args[i+1], "notmpcopyup"); got != podman {
+					t.Errorf("podman=%v: notmpcopyup in %q = %v", podman, args[i+1], got)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("podman=%v: no tmpfs over /root", podman)
+		}
+	}
+}
+
 // Podman 4.x refuses uid=/gid= on a tmpfs ("unknown mount option"), which broke
 // every sign-in container; it takes U instead.
 func TestHomeTmpfsOwner(t *testing.T) {
