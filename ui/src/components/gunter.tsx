@@ -520,6 +520,8 @@ function FixItem({
   const [diff, setDiff] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<null | "merge" | "pr" | "reject">(null);
   const done = f.status === "approved" || f.status === "cancelled";
+  // Where a merge goes: the branch the folder has now (Gunter's base is a commit id).
+  const into = f.target || (/^[0-9a-f]{40,}$/.test(f.base) ? f.base.slice(0, 12) : f.base);
   const run = (p: () => Promise<unknown>) => void act(p).then(onChange);
   return (
     <li className="rounded-[10px] border border-[var(--line)] p-3">
@@ -555,6 +557,9 @@ function FixItem({
             </pre>
           ))}
         </>
+      ) : null}
+      {f.status === "approved" && f.merged_into ? (
+        <p className="mt-1 text-[12.5px]">{`Merged into ${f.merged_into}`}</p>
       ) : null}
       {f.pr && /^https:\/\//.test(f.pr) ? (
         <a className="mt-1 block text-[12.5px] underline" href={f.pr} target="_blank" rel="noreferrer noopener">
@@ -610,7 +615,7 @@ function FixItem({
       {confirm === "merge" ? (
         <ConfirmSheet
           title="Merge this fix?"
-          body={`Its commits go into ${f.base} of ${f.project}, in your folder. ${f.base} must be checked out and clean.`}
+          body={`Its commits go into ${into} of ${f.project}, in your folder. ${into} must be checked out and clean.`}
           action="Merge"
           onConfirm={() => run(() => api.approveGunterFix(f.job, "merge"))}
           onClose={() => setConfirm(null)}

@@ -82,7 +82,13 @@ type Fix struct {
 	Ready       *FixReady `json:"ready,omitempty"`
 	Help        *FixHelp  `json:"help,omitempty"`
 	PR          string    `json:"pr,omitempty"`
-	Updated     time.Time `json:"updated"`
+	// Target is the branch the project's folder has checked out, where a merge
+	// would go (a short commit id on a detached HEAD). Filled in by
+	// FixTargets for a fix that is ready, never stored.
+	Target string `json:"target,omitempty"`
+	// MergedInto is the branch the fix was merged into, once it was.
+	MergedInto string    `json:"merged_into,omitempty"`
+	Updated    time.Time `json:"updated"`
 }
 
 // FixSessions are the sessions fixes run in (the daemon's session manager).
@@ -184,6 +190,26 @@ func (m *Manager) Fixes(ctx context.Context) []Fix {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Updated.After(out[j].Updated) })
 	return out
+}
+
+// FixTargets fills in where each ready fix would be merged: the branch the
+// project's folder has checked out now.
+func (m *Manager) FixTargets(ctx context.Context, h Hooks, fixes []Fix) {
+	for i := range fixes {
+		if fixes[i].Status == StatusReady && fixes[i].Path != "" {
+			fixes[i].Target = m.checkedOut(ctx, h, fixes[i].Path)
+		}
+	}
+}
+
+// checkedOut names what a folder has checked out: its branch, or the short
+// commit id on a detached HEAD; empty when git cannot say.
+func (m *Manager) checkedOut(ctx context.Context, h Hooks, dir string) string {
+	if cur, err := m.git(ctx, h, dir, "symbolic-ref", "--short", "HEAD"); err == nil && cur != "" {
+		return cur
+	}
+	short, _ := m.git(ctx, h, dir, "rev-parse", "--short", "HEAD")
+	return short
 }
 
 // Fix reads one job.
@@ -648,10 +674,11 @@ func (m *Manager) Approve(ctx context.Context, h Hooks, job, how, by string) (Fi
 	if err != nil {
 		return f, err
 	}
-	url := ""
+	url, into := "", ""
 	switch how {
 	case "merge":
-		if err := m.merge(ctx, h, f); err != nil {
+		var err error
+		if into, err = m.merge(ctx, h, f); err != nil {
 			return f, err
 		}
 	case "pr":
@@ -681,7 +708,7 @@ func (m *Manager) Approve(ctx context.Context, h Hooks, job, how, by string) (Fi
 	}
 	apErr := c.FixApprove(ctx, job, by)
 	return m.update(ctx, job, func(f *Fix) error {
-		f.Status, f.PR = StatusApproved, url
+		f.Status, f.PR, f.MergedInto = StatusApproved, url, into
 		f.Note = ""
 		if apErr != nil {
 			f.Note = "Done in Brine; Gunter did not close the finding: " + apErr.Error()
@@ -691,10 +718,10 @@ func (m *Manager) Approve(ctx context.Context, h Hooks, job, how, by string) (Fi
 }
 
 // merge merges Gunter's branch into the base branch in the project's folder.
-func (m *Manager) merge(ctx context.Context, h Hooks, f Fix) error {
+func (m *Manager) merge(ctx context.Context, h Hooks, f Fix) (string, error) {
 	cur, err := m.git(ctx, h, f.Path, "symbolic-ref", "--short", "HEAD")
 	if err != nil {
-		return err
+		return "", err
 	}
 	base := f.Ready.Base
 	if base == "" {
@@ -705,19 +732,19 @@ func (m *Manager) merge(ctx context.Context, h Hooks, f Fix) error {
 		// Gunter names the commit the fix started from: the branch checked
 		// out must hold it.
 		if _, err := m.git(ctx, h, f.Path, "merge-base", "--is-ancestor", base, "HEAD"); err != nil {
-			return fmt.Errorf("%w: the project's folder has %s checked out, which does not hold the commit the fix was made from", ErrBadRequest, cur)
+			return "", fmt.Errorf("%w: the project's folder has %s checked out, which does not hold the commit the fix was made from", ErrBadRequest, cur)
 		}
 	case base == "" || cur != base:
-		return fmt.Errorf("%w: the project's folder has %s checked out, not %s", ErrBadRequest, cur, base)
+		return "", fmt.Errorf("%w: the project's folder has %s checked out, not %s", ErrBadRequest, cur, base)
 	}
 	if st, err := m.git(ctx, h, f.Path, "status", "--porcelain", "--untracked-files=no"); err != nil {
-		return err
+		return "", err
 	} else if st != "" {
-		return fmt.Errorf("%w: the project's folder has uncommitted changes", ErrBadRequest)
+		return "", fmt.Errorf("%w: the project's folder has uncommitted changes", ErrBadRequest)
 	}
 	if f.Ready.Head != "" {
 		if head, err := m.git(ctx, h, f.Path, "rev-parse", "refs/heads/"+f.Branch); err != nil || head != f.Ready.Head {
-			return fmt.Errorf("%w: Gunter's branch has changed since the re-test", ErrBadRequest)
+			return "", fmt.Errorf("%w: Gunter's branch has changed since the re-test", ErrBadRequest)
 		}
 	}
 	msg := "Merge " + f.Branch
@@ -726,9 +753,9 @@ func (m *Manager) merge(ctx context.Context, h Hooks, f Fix) error {
 	}
 	if _, err := m.git(ctx, h, f.Path, "merge", "--no-ff", "--no-edit", "-m", msg, "refs/heads/"+f.Branch); err != nil {
 		_, _ = m.git(context.WithoutCancel(ctx), h, f.Path, "merge", "--abort")
-		return fmt.Errorf("the merge failed and was undone: %w", err)
+		return "", fmt.Errorf("the merge failed and was undone: %w", err)
 	}
-	return nil
+	return cur, nil
 }
 
 func oneLine(s string) string {

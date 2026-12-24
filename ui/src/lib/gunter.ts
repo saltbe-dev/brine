@@ -77,6 +77,10 @@ export interface GunterFix {
   ready?: { head: string; title: string; body: string; diffstat: string };
   help?: { title: string; attempts: string[] | null };
   pr?: string;
+  /** The branch a merge would go into now (Gunter's `base` is a commit id). */
+  target?: string;
+  /** The branch the fix was merged into. */
+  merged_into?: string;
   updated: string;
 }
 
