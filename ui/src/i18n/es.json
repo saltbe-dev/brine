@@ -1633,7 +1633,6 @@
   "No audit yet.": "Aún no hay auditoría.",
   "No changes.": "Sin cambios.",
   "No fixes yet.": "Aún no hay arreglos.",
-  "No projects yet.": "Aún no hay proyectos.",
   "No report yet.": "Aún no hay informe.",
   "No servers yet.": "Aún no hay servidores.",
   "No version installed": "Ninguna versión instalada",
@@ -1744,5 +1743,11 @@
   "This project's origin is not on GitHub, so Brine cannot open a pull request. Merge the task into the project's folder instead.": "El origen de este proyecto no está en GitHub, así que Brine no puede abrir un pull request. Fusiona la tarea en la carpeta del proyecto.",
   "Merge into the project's folder?": "¿Fusionar en la carpeta del proyecto?",
   "This project is not on GitHub. The task's branch is merged into the branch checked out in the project's folder, with a merge commit. The folder must have no uncommitted changes. Nothing is pushed.": "Este proyecto no está en GitHub. La rama de la tarea se fusiona en la rama activa de la carpeta del proyecto, con un commit de fusión. La carpeta no debe tener cambios sin confirmar. No se envía nada.",
-  "Merged into the project's folder.": "Fusionado en la carpeta del proyecto."
+  "Merged into the project's folder.": "Fusionado en la carpeta del proyecto.",
+  "No projects to turn Gunter on for. Add one under Projects.": "No hay proyectos para activar Gunter. Agrega uno en Proyectos.",
+  "Merged into {0}": "Fusionado en {0}",
+  "This Brine is neither a release build nor installed from source (no checkout in {0}). To switch to release updates, run: {1}": "Este Brine no es una versión publicada ni se instaló desde el código fuente (no hay checkout en {0}). Para pasar a las actualizaciones de versiones publicadas, ejecuta: {1}",
+  "{0} is not Brine's source.": "{0} no es el código fuente de Brine.",
+  "This brine ({0}) does not run from a bin folder, so the installer would not replace it.": "Este brine ({0}) no se ejecuta desde una carpeta bin, así que el instalador no lo reemplazaría.",
+  "This is Brine's own memory: free, and kept on this computer. With Chip on (Settings → Saltbe account), sessions use Chip instead.": "Esta es la memoria propia de Brine: gratuita y guardada en este equipo. Con Chip activado (Configuración → Cuenta de Saltbe), las sesiones usan Chip."
 }

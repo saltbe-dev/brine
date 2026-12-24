@@ -260,12 +260,17 @@ func startCmd(args []string) error {
 	brief := takeBrief(secrets)
 	// The Brine agent, or a coding session while memory is on: both come
 	// with a token (without one, the CLI would show a server it cannot use).
+	memory := false
 	if url := os.Getenv("BRINE_MCP_URL"); url != "" && secrets["BRINE_MCP_TOKEN"] != "" {
 		argv = withMCP(kind, url, argv)
+		memory = true
+		if kind == "claude" {
+			env = append(env, claudeMemoryOff)
+		}
 	} else {
 		argv = trustWorkspace(kind, argv)
 	}
-	argv = withBrief(kind, brief, argv)
+	argv = withBrief(kind, brief, memory, argv)
 	guarded := takeGunter(secrets)
 	if secrets["BRINE_GUNTER_TOKEN"] == "" {
 		guarded = nil

@@ -10,6 +10,7 @@ import {
   type PairCode,
   type SaltbeStatus,
   type Settings,
+  type UpdateState,
   type Usage,
   type WatchSettings,
 } from "../lib/api";
@@ -222,6 +223,21 @@ function useCountdown(until: string | undefined): number {
   return until ? Math.max(0, Math.round((Date.parse(until) - now) / 1000)) : 0;
 }
 
+/** Why this Brine cannot update itself, in the language of the screen. */
+function whyText(u: UpdateState): string {
+  const [a = "", b = ""] = u.why_args ?? [];
+  switch (u.why_code) {
+    case "no-checkout":
+      return `This Brine is neither a release build nor installed from source (no checkout in ${a}). To switch to release updates, run: ${b}`;
+    case "not-source":
+      return `${a} is not Brine's source.`;
+    case "no-bin":
+      return `This brine (${a}) does not run from a bin folder, so the installer would not replace it.`;
+    default:
+      return u.why ?? "";
+  }
+}
+
 function DevicesTab({ onError }: { onError: (m: string) => void }) {
   const [code, setCode] = useState<PairCode | null>(null);
   const [base, setBase] = useState<string | undefined>(undefined);
@@ -260,6 +276,8 @@ function DevicesTab({ onError }: { onError: (m: string) => void }) {
 
   const reachable = code?.addresses.filter((a) => a.kind !== "local") ?? [];
   const expired = code !== null && left === 0;
+  // A QR to 127.0.0.1 opens nothing on a phone: only with an address it can reach.
+  const showQr = mode === "qr" && reachable.length > 0 && !!code?.qr_svg;
   const chars = (code?.code ?? "").replace("-", "").split("");
 
   return (
@@ -312,7 +330,7 @@ function DevicesTab({ onError }: { onError: (m: string) => void }) {
           </button>
         </div>
         <div className="mt-4 flex flex-col gap-4 sm:flex-row sm:items-center">
-          {mode === "qr" && code?.qr_svg ? (
+          {showQr && code?.qr_svg ? (
             <span
               className={cn("qr self-center transition-opacity sm:self-auto", expired && "opacity-20")}
               role="img"
@@ -323,7 +341,7 @@ function DevicesTab({ onError }: { onError: (m: string) => void }) {
           ) : null}
           <div className="min-w-0 flex-1">
             <p className="sub mb-2.5 text-[12.5px]">
-              {mode === "qr"
+              {showQr
                 ? "Point the phone camera at the code, or open the address and type:"
                 : "On the other device, open this address and type the code:"}
             </p>
@@ -1132,6 +1150,10 @@ function MemoryTab({ onError }: { onError: (m: string) => void }) {
       .catch((e: Error) => onError(e.message));
   return (
     <>
+      <p className="sub text-[12.5px]">
+        This is Brine's own memory: free, and kept on this computer. With Chip on (Settings → Saltbe account), sessions
+        use Chip instead.
+      </p>
       <MemorySettingsView
         settings={settings}
         status={status}
@@ -1727,7 +1749,7 @@ function UpdatesTab({ onError }: { onError: (m: string) => void }) {
             u.updated_from ? (
               <>Updated from {shortCommit(u.updated_from)}.</>
             ) : !u.supported ? (
-              u.why
+              whyText(u)
             ) : u.checking ? (
               "Checking…"
             ) : u.check_error ? (

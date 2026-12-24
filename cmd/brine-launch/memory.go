@@ -42,11 +42,24 @@ func takeBrief(secrets map[string]string) string {
 	return strings.ToValidUTF8(strings.TrimSpace(string(b)), "")
 }
 
+// memoryNote is told to Claude Code while Brine's memory is on. Claude Code
+// has a memory of its own (files under ~/.claude) and would write a "save a
+// note" there, where no other session or CLI reads it.
+const memoryNote = "To remember something for later sessions, save it with Brine's memory tool memory_write, not in Claude Code's own memory files (they are turned off here)."
+
+// claudeMemoryOff is the variable that turns Claude Code's own auto-memory
+// off; Brine's memory (or Chip) is the one agents use.
+const claudeMemoryOff = "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1"
+
 // withBrief puts the brief in cli's instructions: Claude Code's system
 // prompt, Codex's developer instructions, a context file for Gemini CLI.
 // Antigravity reads it in the MCP server's instructions instead (the daemon
-// adds it there). Nothing for an empty brief.
-func withBrief(cli, brief string, argv []string) []string {
+// adds it there). Nothing for an empty brief, except that Claude Code still
+// hears memoryNote while memory is on (a memory session).
+func withBrief(cli, brief string, memory bool, argv []string) []string {
+	if brief == "" && memory && cli == "claude" {
+		return append(append([]string{}, argv...), "--append-system-prompt", memoryNote)
+	}
 	if brief == "" {
 		if cli == "gemini" { // a brief from an earlier start
 			_ = os.Remove(filepath.Join(homeDir(), ".gemini", briefFile))
@@ -56,6 +69,9 @@ func withBrief(cli, brief string, argv []string) []string {
 	text := briefHeading + brief
 	switch cli {
 	case "claude":
+		if memory {
+			text = memoryNote + "\n\n" + text
+		}
 		return append(append([]string{}, argv...), "--append-system-prompt", text)
 	case "codex":
 		return append(append([]string{}, argv...), "-c", "developer_instructions="+tomlString(text))

@@ -25,6 +25,7 @@ import { ConfirmSheet } from "./dialogs";
 import { GunterIntro, GunterLogo, GunterProgress } from "./gunter-intro";
 import { ReportView } from "./gunter-report";
 import { Icon } from "./icons";
+import { Markdown } from "./markdown";
 import { Sheet } from "./sheet";
 import { AppShell, PageTitle } from "./shell";
 import { Switch } from "./status";
@@ -41,7 +42,14 @@ export function GunterNav({ current, go }: { current: boolean; go: (path: string
     <button type="button" className="nav" aria-current={current ? "page" : undefined} onClick={() => go("/gunter")}>
       <Icon name="shield" />
       <span className="trunc">Gunter</span>
-      {dot ? <span className="count c-red ml-auto" title="Gunter is on but not reachable" /> : null}
+      {dot ? (
+        <span
+          className="ml-auto h-2 w-2 shrink-0 rounded-full bg-[var(--danger)]"
+          role="img"
+          title="Gunter is on but not reachable"
+          aria-label="Gunter is on but not reachable"
+        />
+      ) : null}
     </button>
   );
 }
@@ -291,7 +299,7 @@ function ProjectsCard({ s, onError }: { s: GunterStatus; onError: OnError }) {
       title="Projects"
       sub="Turn Gunter on per project. Off: its sessions are exactly as without Gunter. On and Gunter down: its guarded servers are denied."
     >
-      {projects.length === 0 ? <p className="sub">No projects yet.</p> : null}
+      {projects.length === 0 ? <p className="sub">No projects to turn Gunter on for. Add one under Projects.</p> : null}
       <ul className="flex flex-col gap-3">
         {projects.map((p) => (
           <li key={p.id} className="flex flex-wrap items-center gap-2">
@@ -514,6 +522,8 @@ function FixItem({
   const [diff, setDiff] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<null | "merge" | "pr" | "reject">(null);
   const done = f.status === "approved" || f.status === "cancelled";
+  // Where a merge goes: the branch the folder has now (Gunter's base is a commit id).
+  const into = f.target || (/^[0-9a-f]{40,}$/.test(f.base) ? f.base.slice(0, 12) : f.base);
   const run = (p: () => Promise<unknown>) => void act(p).then(onChange);
   return (
     <li className="rounded-[10px] border border-[var(--line)] p-3">
@@ -532,7 +542,9 @@ function FixItem({
       {f.ready ? (
         <>
           <p className="mt-2 text-[12.5px] font-medium">{f.ready.title}</p>
-          <pre className="what mt-1 max-h-60 overflow-auto">{f.ready.body}</pre>
+          <div className="card mt-1 max-h-60 overflow-auto px-3 py-2 text-[12.5px]">
+            <Markdown src={f.ready.body} />
+          </div>
           <pre className="what mt-1">{f.ready.diffstat}</pre>
         </>
       ) : null}
@@ -547,6 +559,9 @@ function FixItem({
             </pre>
           ))}
         </>
+      ) : null}
+      {f.status === "approved" && f.merged_into ? (
+        <p className="mt-1 text-[12.5px]">{`Merged into ${f.merged_into}`}</p>
       ) : null}
       {f.pr && /^https:\/\//.test(f.pr) ? (
         <a className="mt-1 block text-[12.5px] underline" href={f.pr} target="_blank" rel="noreferrer noopener">
@@ -602,7 +617,7 @@ function FixItem({
       {confirm === "merge" ? (
         <ConfirmSheet
           title="Merge this fix?"
-          body={`Its commits go into ${f.base} of ${f.project}, in your folder. ${f.base} must be checked out and clean.`}
+          body={`Its commits go into ${into} of ${f.project}, in your folder. ${into} must be checked out and clean.`}
           action="Merge"
           onConfirm={() => run(() => api.approveGunterFix(f.job, "merge"))}
           onClose={() => setConfirm(null)}
