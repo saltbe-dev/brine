@@ -289,6 +289,7 @@ export function PreviewPane({ session, onError }: { session: Session; onError: (
   // "Open in Vicent": the page the frame shows now is the first screen.
   const vs = useVicent();
   const [vicentOpen, setVicentOpen] = useState<string | null>(null);
+  // Not installed and no release yet ("Coming soon"): the Vicent page has nothing to offer, so no button.
   const openInVicent = () => {
     if (port === undefined) return;
     if (vs && vs !== "off" && !vs.installed) {
@@ -383,7 +384,7 @@ export function PreviewPane({ session, onError }: { session: Session; onError: (
             <Icon name="cursor" size={14} /> Select
           </button>
         )}
-        {readOnly || !vs || vs === "off" ? null : (
+        {readOnly || !vs || vs === "off" || (!vs.installed && vs.release === "none") ? null : (
           <button
             type="button"
             className="btn sm"
