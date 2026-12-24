@@ -96,7 +96,12 @@ func (p *Publisher) MergeLocal(ctx context.Context, x store.Session, title strin
 		}
 		msg += ": " + title
 	}
-	if _, err := localGit(ctx, proj.HostPath, "merge", "--no-ff", "--no-edit", "-m", msg, ref); err != nil {
+	// A computer may have no git identity, and signing could ask for a password.
+	args := []string{"-c", "commit.gpgsign=false"}
+	if _, err := localGit(ctx, proj.HostPath, "config", "user.email"); err != nil {
+		args = append(args, "-c", "user.name=Brine", "-c", "user.email=brine@localhost")
+	}
+	if _, err := localGit(ctx, proj.HostPath, append(args, "merge", "--no-ff", "--no-edit", "-m", msg, ref)...); err != nil {
 		_, _ = localGit(context.WithoutCancel(ctx), proj.HostPath, "merge", "--abort")
 		return "", fmt.Errorf("the merge into %s failed and was undone: %w", cur, err)
 	}
