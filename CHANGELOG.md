@@ -3,6 +3,25 @@
 Brine's notable changes. Versions are tagged when a release is made; until then the next
 version is listed as unreleased.
 
+## 0.13.3 (2026-12-24)
+
+- **A missing session image says so.** A banner names the image and points to `brine doctor`,
+  and creating a session, Gunter, the Claude sign-in and Ask Brine show that one message
+  instead of a raw container error. The sign-in no longer goes back to the start without a
+  word. The README says building the image needs buildx, or how to pull the published one,
+  and `brine doctor` warns when Colima cannot reach the data folder or a project.
+- **Ask Brine without an AI account** says none is connected and links to Settings →
+  Accounts, and no longer shows its machine as waiting for you.
+- **Tasks on a project that is not on GitHub** can be approved: "Merge here" merges the task
+  into the branch checked out in the project's folder. The New task dialog says so.
+- **Memory.** Claude Code sessions save notes in Brine's memory (or Chip's) instead of their
+  own memory folder. Settings → Memory says how it relates to Chip.
+- **Fixes.** Brine's internal agent project no longer shows as one of yours; a session card's
+  title opens it; task summaries and Gunter fixes show as formatted text; Gunter's merge names
+  the branch and its "unreachable" mark is a red dot; Gunter's project list keeps up; no "Open
+  in Vicent" while Vicent is not available; no useless pairing QR when Brine is only reachable
+  from this computer; the preview toolbar stays on one line; Settings → Updates is translated.
+
 ## 0.13.2 (2026-12-23)
 
 - **Gunter audits when Brine runs as root.** They failed with "permission denied": the projects
