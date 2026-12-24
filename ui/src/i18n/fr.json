@@ -1735,5 +1735,6 @@
   "Merged into {0}": "Fusionné dans {0}",
   "This Brine is neither a release build nor installed from source (no checkout in {0}). To switch to release updates, run: {1}": "Ce Brine n’est ni une version publiée ni installé depuis les sources (pas de checkout dans {0}). Pour passer aux mises à jour des versions publiées, lancez : {1}",
   "{0} is not Brine's source.": "{0} n’est pas le code source de Brine.",
-  "This brine ({0}) does not run from a bin folder, so the installer would not replace it.": "Ce brine ({0}) ne s’exécute pas depuis un dossier bin, l’installateur ne le remplacerait donc pas."
+  "This brine ({0}) does not run from a bin folder, so the installer would not replace it.": "Ce brine ({0}) ne s’exécute pas depuis un dossier bin, l’installateur ne le remplacerait donc pas.",
+  "This is Brine's own memory: free, and kept on this computer. With Chip on (Settings → Saltbe account), sessions use Chip instead.": "C’est la mémoire propre de Brine : gratuite, et gardée sur cet ordinateur. Avec Chip activé (Réglages → Compte Saltbe), les sessions utilisent Chip."
 }

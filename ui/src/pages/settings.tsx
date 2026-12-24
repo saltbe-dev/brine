@@ -1150,6 +1150,10 @@ function MemoryTab({ onError }: { onError: (m: string) => void }) {
       .catch((e: Error) => onError(e.message));
   return (
     <>
+      <p className="sub text-[12.5px]">
+        This is Brine's own memory: free, and kept on this computer. With Chip on (Settings → Saltbe account), sessions
+        use Chip instead.
+      </p>
       <MemorySettingsView
         settings={settings}
         status={status}
