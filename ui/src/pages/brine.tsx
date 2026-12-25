@@ -22,6 +22,7 @@ import {
   type ChatOverview,
   type ChatPart,
   type ChatThread,
+  type ChatTool,
 } from "../lib/chat";
 import { imageNotReady, isMissingImageText } from "../lib/api";
 import { addChatFile, filesIn, pickFiles } from "../lib/files";
@@ -34,12 +35,12 @@ import { AGENT_PROJECT, phaseOf, type Phase, type Session } from "../lib/session
 import { BrineCube, CLI_COLOR } from "../components/cli-cube";
 import { InlineApprovals, ModeSwitch } from "../components/agent";
 import { AutopilotSummary, PlanPanel, StopAutopilot } from "../components/autopilot";
-import { Icon } from "../components/icons";
+import { Icon, type IconName } from "../components/icons";
 import { Markdown } from "../components/markdown";
 import { useChipActive } from "../components/chip";
 import { Calling, callsChip, chipDone, useCallingLinger } from "../components/mascot";
 import { BetaTag, LocalModelPicker } from "../components/local-ai";
-import { MenuButton } from "../components/menu";
+import { MenuButton, type MenuItem } from "../components/menu";
 import { Sheet } from "../components/sheet";
 import { Sidebar } from "../components/shell";
 import { CLI_NAME, UsageLimit } from "../components/usage-limit";
@@ -316,6 +317,7 @@ export function ChatView({
   const [files, setFiles] = useState<File[]>([]);
   const [pick, setPick] = useState<ChatCLI | "">("");
   const [model, setModel] = useState("");
+  const [tools, setTools] = useState<ChatTool[]>([]);
   const cli: ChatCLI | "" = chat.thread?.cli ?? (pick || ov?.default || "");
   const connected = ov?.clis.filter((c) => c.connected) ?? [];
   const scroller = useRef<HTMLDivElement>(null);
@@ -349,9 +351,11 @@ export function ChatView({
           threadId ? undefined : cli || undefined,
           paths,
           local ? model : undefined,
+          tools,
         );
         setDraft("");
         setFiles([]);
+        setTools([]);
         lastSent = { id: r.user.id, files: attached };
         if (!threadId) {
           primeThread(r.thread, [r.user, r.assistant]);
@@ -367,7 +371,7 @@ export function ChatView({
         setSending(false);
       }
     },
-    [sending, chat, readOnly, threadId, cli, model, onError, onThread],
+    [sending, chat, readOnly, threadId, cli, model, tools, onError, onThread],
   );
 
   const goOn = async (to: ChatCLI, localModel?: string) => {
@@ -461,6 +465,8 @@ export function ChatView({
         onSend={() => void submit(draft, files)}
         files={files}
         onFiles={setFiles}
+        tools={tools}
+        onTools={setTools}
         onStop={stop}
         running={chat.running}
         sending={sending}
@@ -560,11 +566,21 @@ function filesOf(m?: ChatMessage): File[] | undefined {
   return m?.parts.some((p) => p.type === "file") ? undefined : [];
 }
 
-function UserBubble({ m }: { m: ChatMessage }) {
+export function UserBubble({ m }: { m: ChatMessage }) {
   const text = m.parts.map((p) => p.text ?? "").join("");
   const files = m.parts.filter((p) => p.type === "file");
+  const picked = m.parts.flatMap((p) => (p.type === "mode" ? CHAT_TOOLS.filter((x) => x.id === p.name) : []));
   return (
     <div className="flex flex-col items-end gap-1.5">
+      {picked.length ? (
+        <div className="flex flex-wrap justify-end gap-1.5">
+          {picked.map((tool) => (
+            <span key={tool.id} className="tool-chip static">
+              <Icon name={tool.icon} size={12} /> <span className="trunc">{tool.label}</span>
+            </span>
+          ))}
+        </div>
+      ) : null}
       {files.length ? (
         <div className="flex flex-wrap justify-end gap-1.5">
           {files.map((f, i) => (
@@ -800,6 +816,15 @@ function AttachedFile({ file, onRemove }: { file: File; onRemove: () => void }) 
   );
 }
 
+/** The chat's Tools menu (internal/chat/tools.go). */
+export const CHAT_TOOLS: { id: ChatTool; label: string; desc: string; icon: IconName }[] = [
+  { id: "web", label: "Search the web", desc: "Looks it up, with the links", icon: "globe" },
+  { id: "think", label: "Think longer", desc: "Takes more time to reason", icon: "bulb" },
+  { id: "research", label: "Deep research", desc: "Many searches, then a report", icon: "telescope" },
+  { id: "session", label: "Start a session", desc: "A session writes the code", icon: "term" },
+  { id: "design", label: "Design in Vicent", desc: "Vicent designs the screens", icon: "vicent" },
+];
+
 function Composer({
   value,
   onChange,
@@ -814,6 +839,8 @@ function Composer({
   onPickCLI,
   files,
   onFiles,
+  tools,
+  onTools,
   narrow,
 }: {
   value: string;
@@ -829,6 +856,8 @@ function Composer({
   onPickCLI: (c: ChatCLI) => void;
   files: File[];
   onFiles: (f: File[]) => void;
+  tools: ChatTool[];
+  onTools: (t: ChatTool[]) => void;
   narrow?: boolean;
 }) {
   const [over, setOver] = useState(false);
@@ -908,6 +937,38 @@ function Composer({
           >
             <Icon name="plus" size={16} />
           </button>
+          {readOnly ? null : (
+            <MenuButton
+              label="Tools"
+              text={narrow ? undefined : "Tools"}
+              icon="sliders"
+              items={CHAT_TOOLS.map((tool): MenuItem => ({
+                label: tool.label,
+                desc: tool.desc,
+                icon: tool.icon,
+                checked: tools.includes(tool.id),
+                onSelect: () =>
+                  onTools(tools.includes(tool.id) ? tools.filter((x) => x !== tool.id) : [...tools, tool.id]),
+              }))}
+            />
+          )}
+          {tools.map((id) => {
+            const tool = CHAT_TOOLS.find((x) => x.id === id)!;
+            return (
+              <button
+                key={id}
+                type="button"
+                className="tool-chip"
+                title={`${tool.label}: remove`}
+                aria-label={`Remove ${tool.label}`}
+                onClick={() => onTools(tools.filter((x) => x !== id))}
+              >
+                <Icon name={tool.icon} size={13} />
+                <span className="trunc">{tool.label}</span>
+                <Icon name="x" size={11} />
+              </button>
+            );
+          })}
           {fixedCLI || clis.filter((c) => c.connected).length < 2 ? (
             cli ? (
               <span className="via">
@@ -931,7 +992,7 @@ function Composer({
             </label>
           )}
           <span className="flex-1" />
-          {!touch && !narrow ? (
+          {!touch && !narrow && !tools.length ? (
             <span className="hidden text-[11px] text-[var(--t4)] sm:inline">
               <span className="kbd">↵</span> send · <span className="kbd">⇧↵</span> new line
             </span>

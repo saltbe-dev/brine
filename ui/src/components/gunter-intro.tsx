@@ -1,29 +1,20 @@
 // Gunter's mark, and the page that presents it before it is installed.
-import { useId, useState } from "react";
+import { useState } from "react";
 import { cn } from "../brand";
 import { gunter, type GunterStatus } from "../lib/gunter";
 import { formatBytes } from "../lib/sessions";
 import { Icon, type IconName } from "./icons";
+import { GunterFace } from "./mascot";
 
-/** Gunter's mark in color, on its own tile: a faceted shield. */
+/**
+ * Gunter's mark on its own tile: its penguin with a shield, playing its loop
+ * (still with reduced motion).
+ */
 export function GunterLogo({ className }: { className?: string }) {
-  const id = useId();
   return (
-    <svg viewBox="0 0 512 512" className={className} role="img" aria-label="Gunter">
-      <defs>
-        <radialGradient id={id} cx="35%" cy="28%" r="85%">
-          <stop offset="0" stopColor="#0f3a3a" />
-          <stop offset="1" stopColor="#04100f" />
-        </radialGradient>
-      </defs>
-      <rect width="512" height="512" rx="112.64" fill={`url(#${id})`} />
-      <g stroke="#04201e" strokeWidth="8.8" strokeLinejoin="round">
-        <polygon points="256,104 384,150 256,214 128,150" fill="#d5fff5" />
-        <polygon points="128,150 256,214 256,412 150,326 128,262" fill="#2dd4bf" />
-        <polygon points="384,150 384,262 362,326 256,412 256,214" fill="#0f8f86" />
-        <polygon points="256,214 308,240 256,318 204,240" fill="#f3fffc" />
-      </g>
-    </svg>
+    <span className={cn("gunter-logo m-live", className)} role="img" aria-label="Gunter">
+      <GunterFace />
+    </span>
   );
 }
 

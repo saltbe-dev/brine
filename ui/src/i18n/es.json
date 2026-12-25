@@ -1754,5 +1754,15 @@
   "A new version is ready on {0} and installs on its own at the next check, or now.": "Hay una nueva versión lista en {0} que se instala sola en la próxima comprobación, o ahora.",
   "Install updates on their own": "Instalar las actualizaciones solo",
   "When the check finds a newer Brine, it installs it and restarts. Sessions keep running.": "Cuando la comprobación encuentra un Brine más nuevo, lo instala y se reinicia. Las sesiones siguen funcionando.",
-  "Brine only tells you about a newer version; install it here or with brine update.": "Brine solo te avisa de una versión más nueva; instálala aquí o con brine update."
+  "Brine only tells you about a newer version; install it here or with brine update.": "Brine solo te avisa de una versión más nueva; instálala aquí o con brine update.",
+  "Looks it up, with the links": "Lo busca, con los enlaces",
+  "Think longer": "Pensar más",
+  "Takes more time to reason": "Se toma más tiempo para razonar",
+  "Deep research": "Investigación a fondo",
+  "Many searches, then a report": "Muchas búsquedas, luego un informe",
+  "Start a session": "Abrir una sesión",
+  "A session writes the code": "Una sesión escribe el código",
+  "Design in Vicent": "Diseñar en Vicent",
+  "Vicent designs the screens": "Vicent diseña las pantallas",
+  "{0}: remove": "{0}: quitar"
 }

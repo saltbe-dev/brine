@@ -26,6 +26,7 @@ import { GunterIntro, GunterLogo, GunterProgress } from "./gunter-intro";
 import { ReportView } from "./gunter-report";
 import { Icon } from "./icons";
 import { Markdown } from "./markdown";
+import { Mascot } from "./mascot";
 import { Sheet } from "./sheet";
 import { AppShell, PageTitle } from "./shell";
 import { Switch } from "./status";
@@ -40,7 +41,7 @@ export function GunterNav({ current, go }: { current: boolean; go: (path: string
   const dot = st.enabled && (st.state === "unreachable" || st.state === "failed");
   return (
     <button type="button" className="nav" aria-current={current ? "page" : undefined} onClick={() => go("/gunter")}>
-      <Icon name="shield" />
+      <Mascot who="gunter" size={11} busy={st.enabled && st.state === "ready"} className="nav-mascot" />
       <span className="trunc">Gunter</span>
       {dot ? (
         <span

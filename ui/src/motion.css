@@ -275,6 +275,220 @@
   }
 }
 
+/* Chip: tilts from side to side and looks around; its core glows. */
+@keyframes cf-tilt {
+  0%,
+  100% {
+    transform: rotate(-10deg);
+  }
+  20% {
+    transform: rotate(4deg);
+  }
+  40% {
+    transform: rotate(-14deg);
+  }
+  60% {
+    transform: rotate(6deg);
+  }
+  80% {
+    transform: rotate(-5deg);
+  }
+}
+@keyframes cf-look {
+  0%,
+  15%,
+  100% {
+    transform: translateX(0);
+  }
+  25%,
+  42% {
+    transform: translateX(-1px);
+  }
+  55%,
+  78% {
+    transform: translateX(1px);
+  }
+}
+@keyframes cf-core {
+  0%,
+  100% {
+    fill-opacity: 0;
+  }
+  50% {
+    fill-opacity: 0.28;
+  }
+}
+@keyframes cf-spark {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+
+/* Gunter: holds the shield (ripple), puts it away and spreads both wings,
+   sways and blinks, brings it back with a flash, stops a red spark. */
+@keyframes gf-shield {
+  0%,
+  17% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  22%,
+  53% {
+    transform: scale(0.6) translateX(2px);
+    opacity: 0;
+  }
+  58% {
+    transform: scale(1.16);
+    opacity: 1;
+  }
+  63%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+@keyframes gf-flash {
+  0%,
+  4%,
+  62%,
+  84%,
+  92%,
+  100% {
+    fill-opacity: 0.55;
+  }
+  1%,
+  58%,
+  87% {
+    fill-opacity: 0.92;
+  }
+}
+@keyframes gf-ring {
+  0% {
+    transform: scale(0.75);
+    opacity: 0.7;
+  }
+  13%,
+  59% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(0.75);
+    opacity: 0.7;
+  }
+  73%,
+  86% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+  87% {
+    transform: scale(0.75);
+    opacity: 0.7;
+  }
+  99%,
+  100% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+}
+@keyframes gf-spark {
+  0%,
+  77% {
+    transform: translateX(0);
+    opacity: 0;
+  }
+  79% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+  86% {
+    transform: translateX(-2.2px);
+    opacity: 1;
+  }
+  87%,
+  100% {
+    transform: translateX(-2.2px);
+    opacity: 0;
+  }
+}
+@keyframes gf-bird {
+  0%,
+  18%,
+  58%,
+  100% {
+    transform: translateX(0) rotate(0);
+  }
+  24% {
+    transform: translateX(1px) rotate(0);
+  }
+  30% {
+    transform: translateX(1px) rotate(-4deg);
+  }
+  38% {
+    transform: translateX(1px) rotate(4deg);
+  }
+  46% {
+    transform: translateX(1px) rotate(-3deg);
+  }
+  53% {
+    transform: translateX(1px) rotate(2deg);
+  }
+}
+@keyframes gf-flap-l {
+  0%,
+  20%,
+  56%,
+  100% {
+    transform: rotate(0);
+  }
+  28%,
+  44% {
+    transform: rotate(14deg);
+  }
+  36%,
+  52% {
+    transform: rotate(-6deg);
+  }
+}
+@keyframes gf-flap-r {
+  0%,
+  19%,
+  55%,
+  100% {
+    transform: rotate(0);
+    opacity: 0;
+  }
+  22% {
+    transform: rotate(0);
+    opacity: 1;
+  }
+  28%,
+  44% {
+    transform: rotate(-14deg);
+    opacity: 1;
+  }
+  36%,
+  52% {
+    transform: rotate(6deg);
+    opacity: 1;
+  }
+}
+@keyframes gf-blink {
+  0%,
+  33%,
+  36%,
+  100% {
+    transform: scaleY(1);
+  }
+  34.5% {
+    transform: scaleY(0.15);
+  }
+}
+
 @keyframes calling-wave {
   0%,
   60%,

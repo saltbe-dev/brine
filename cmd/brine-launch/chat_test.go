@@ -72,3 +72,40 @@ func indexOf(a []string, s string) int {
 	}
 	return -1
 }
+
+// The chat's Tools menu: web search gives Claude its web tools (and only
+// those), allowed without asking, beside Brine's; effort is passed through.
+// Codex gets live search and high reasoning.
+func TestChatArgvTools(t *testing.T) {
+	th := "0b6a5f8e-1c2d-4e3f-8a9b-0c1d2e3f4a5b"
+	a, err := chatArgv("claude", th, "", "http://h:7434/mcp", chatTurn{web: true, effort: "xhigh"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	j := strings.Join(a, "\x00")
+	for _, want := range []string{"--tools\x00WebSearch,WebFetch\x00", "--effort\x00xhigh\x00", "--allowedTools\x00mcp__brine,WebSearch,WebFetch"} {
+		if !strings.Contains(j, want) {
+			t.Errorf("claude argv lacks %q: %q", want, a)
+		}
+	}
+	if !strings.Contains(j, "WebFetch). Say where") {
+		t.Errorf("the persona does not mention the web: %q", a)
+	}
+	a, _ = chatArgv("claude", th, "", "")
+	j = strings.Join(a, "\x00")
+	if !strings.Contains(j, "--tools\x00\x00") || strings.Contains(j, "--effort") || strings.Contains(j, "--allowedTools") {
+		t.Errorf("a plain turn has tools or effort: %q", a)
+	}
+	a, _ = chatArgv("codex", th, "", "", chatTurn{web: true, effort: "max"})
+	j = strings.Join(a, " ")
+	if !strings.Contains(j, `web_search="live"`) || !strings.Contains(j, `model_reasoning_effort="high"`) {
+		t.Errorf("codex argv: %q", a)
+	}
+	if _, err := parseChat([]string{"--thread", th, "--effort", "huge"}); err == nil {
+		t.Error("a bad --effort was taken")
+	}
+	o, err := parseChat([]string{"--thread", th, "--web", "--effort", "high"})
+	if err != nil || !o.web || o.effort != "high" {
+		t.Errorf("parseChat: %+v %v", o, err)
+	}
+}

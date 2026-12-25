@@ -68,6 +68,10 @@ func describe(m store.ChatMessage) string {
 			}
 		case "file":
 			out = append(out, "[attached file: "+p.Name+"]")
+		case "mode":
+			if a, ok := toolAsks[p.Name]; ok {
+				out = append(out, "[picked in the Tools menu: "+strings.SplitN(a, ":", 2)[0]+"]")
+			}
 		case "tool":
 			l := "[used " + p.Name
 			if p.Input != "" && p.Input != "{}" {

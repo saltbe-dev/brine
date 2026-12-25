@@ -55,7 +55,7 @@ describe("ChipPage", () => {
     expect(html).toContain("Memory for your agents");
     expect(html).toContain("Fewer tokens");
     expect(html).toContain("Use Chip");
-    expect(html).toMatch(/class="mascot mascot-chip busy chip-hero"/);
+    expect(html).toMatch(/class="mascot mascot-chip busy m-live chip-hero"/);
     expect(html).not.toContain("<iframe");
   });
   it("asks to sign in, or links to Saltbe's account page to get Chip", () => {

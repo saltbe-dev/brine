@@ -3,6 +3,16 @@
 Brine's notable changes. Versions are tagged when a release is made; until then the next
 version is listed as unreleased.
 
+## 0.13.6 (2026-12-25)
+
+- **Ask Brine has a Tools menu.** Beside the attach button: Search the web (the chat's CLI gets
+  its web tools for that message and gives its links), Think longer, Deep research (several
+  searches, then a report with sources), Start a session and Design in Vicent. The picks show
+  on the message. Brine's machine is recreated once for it (launcher protocol 5).
+- **New mascots.** Chip is a green chip and Gunter a blue penguin with a shield, both moving as
+  in Saltbe's animations: Gunter's shield sends a ripple, goes away while it spreads its wings,
+  and comes back to stop a spark. Still with reduced motion.
+
 ## 0.13.5 (2026-12-25)
 
 - **Brine updates itself.** The check every 6 hours used to only say a new version was ready;

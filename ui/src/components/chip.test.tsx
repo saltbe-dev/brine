@@ -83,7 +83,7 @@ describe("ChipView", () => {
     expect(html).not.toContain("Brine is connecting to Chip");
   });
   it("shows Chip's mascot, moving only while Chip is on", () => {
-    expect(view(base)).toMatch(/class="mascot mascot-chip busy"/);
+    expect(view(base)).toMatch(/class="mascot mascot-chip busy m-live"/);
     expect(view({ ...base, enabled: false, active: false })).toMatch(/class="mascot mascot-chip"/);
   });
   it("does not blame chip-vault while Brine is connecting", () => {

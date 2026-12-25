@@ -23,6 +23,7 @@ import (
 // chatRoot, so each CLI keeps (and resumes) its own history there.
 //
 //	brine-launch chat --cli NAME --thread UUID [--resume [ID]] [--file PATH]...
+//	    [--web] [--effort high|xhigh|max]  (the tools picked in the chat)
 //	    [--llm-url URL --model NAME]  (--cli local: Claude Code with a local model, beta)
 //	    stdin: KEY=VALUE secret lines, a line "---", then the message
 //	brine-launch chat-stop --thread UUID
@@ -56,6 +57,25 @@ person in Brine's chat window, not in a terminal.
   tool says it is waiting for approval, tell them and wait.
 - When you report on sessions, name them and say what each is doing.`
 
+// chatWebPersona is added when the person turned on web search for the turn.
+const chatWebPersona = `
+- For this message you may also search the web (WebSearch) and read pages
+  (WebFetch). Say where each fact comes from, with its link.`
+
+// chatTurn is what the person picked for one turn in the chat's Tools menu.
+type chatTurn struct {
+	web    bool   // the CLI may search the web
+	effort string // "" or high | xhigh | max: how hard the CLI thinks
+}
+
+// codexEffort is Codex's reasoning effort for an effort of the chat.
+func codexEffort(effort string) string {
+	if effort == "" {
+		return ""
+	}
+	return "high" // Codex has no higher level than high for every model
+}
+
 // readChatInput reads the secrets, then "---", then the message.
 func readChatInput(r io.Reader) (map[string]string, string, error) {
 	br := bufio.NewReader(io.LimitReader(r, 256<<10))
@@ -88,17 +108,32 @@ var cliSessionRe = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]{0,79}$`)
 // chatArgv builds the CLI call for one turn. resume is "" for the first turn;
 // for Codex and Antigravity it is the id they reported, for the others any
 // non-empty value.
-func chatArgv(cli, thread, resume, mcpURL string) ([]string, error) {
+func chatArgv(cli, thread, resume, mcpURL string, tt ...chatTurn) ([]string, error) {
+	var t chatTurn
+	if len(tt) > 0 {
+		t = tt[0]
+	}
 	switch cli {
 	case "claude":
+		tools, allowed, persona := "", []string{}, chatPersona
+		if t.web {
+			tools, allowed, persona = "WebSearch,WebFetch", append(allowed, "WebSearch", "WebFetch"), chatPersona+chatWebPersona
+		}
 		a := []string{"claude", "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-			"--tools", "", "--permission-prompts", "none", "--append-system-prompt", chatPersona}
+			"--tools", tools, "--permission-prompts", "none", "--append-system-prompt", persona}
+		if t.effort != "" {
+			a = append(a, "--effort", t.effort)
+		}
 		if mcpURL != "" {
 			cfg, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{"brine": map[string]any{
 				"type": "http", "url": mcpURL,
 				"headers": map[string]string{"Authorization": "Bearer ${BRINE_MCP_TOKEN}"},
 			}}})
-			a = append(a, "--strict-mcp-config", "--mcp-config", string(cfg), "--allowedTools", "mcp__brine")
+			a = append(a, "--strict-mcp-config", "--mcp-config", string(cfg))
+			allowed = append([]string{"mcp__brine"}, allowed...)
+		}
+		if len(allowed) > 0 {
+			a = append(a, "--allowedTools", strings.Join(allowed, ","))
 		}
 		if resume != "" {
 			return append(a, "--resume", thread), nil
@@ -111,6 +146,12 @@ func chatArgv(cli, thread, resume, mcpURL string) ([]string, error) {
 			// The image's config gives every session a browser; the chat
 			// only talks and works through Brine's own tools.
 			"-c", "mcp_servers." + browserServer + ".enabled=false"}
+		if t.web {
+			opts = append(opts, "-c", `web_search="live"`)
+		}
+		if e := codexEffort(t.effort); e != "" {
+			opts = append(opts, "-c", `model_reasoning_effort="`+e+`"`)
+		}
 		if mcpURL != "" {
 			opts = append(opts, codexMCP(mcpURL)...)
 		}
@@ -149,6 +190,8 @@ func chatPIDFile(thread string) string { return "/tmp/brine-chat-" + thread + ".
 type chatFlags struct {
 	cli, thread, llmURL, model, resume string
 	files                              fileList
+	web                                bool
+	effort                             string
 }
 
 // parseChat reads the options of `brine-launch chat`, as internal/chat
@@ -162,8 +205,15 @@ func parseChat(args []string) (chatFlags, error) {
 	fs.StringVar(&o.model, "model", "", "--cli local: the model")
 	fs.StringVar(&o.resume, "resume", "", "continue the conversation (Codex, Antigravity: their id for it)")
 	fs.Var(&o.files, "file", "a file attached to the message (repeatable); removed when the turn ends")
+	fs.BoolVar(&o.web, "web", false, "the CLI may search the web for this turn")
+	fs.StringVar(&o.effort, "effort", "", "how hard the CLI thinks: high | xhigh | max")
 	if err := fs.Parse(args); err != nil {
 		return o, err
+	}
+	switch o.effort {
+	case "", "high", "xhigh", "max":
+	default:
+		return o, fmt.Errorf("bad --effort %q", o.effort)
 	}
 	if fs.NArg() > 0 {
 		return o, fmt.Errorf("unexpected argument %q", fs.Arg(0))
@@ -200,7 +250,7 @@ func chatCmd(args []string) error {
 	if kind == "local" {
 		kind = "claude"
 	}
-	argv, err := chatArgv(kind, *thread, *resume, os.Getenv("BRINE_MCP_URL"))
+	argv, err := chatArgv(kind, *thread, *resume, os.Getenv("BRINE_MCP_URL"), chatTurn{web: o.web, effort: o.effort})
 	if err != nil {
 		return err
 	}
@@ -215,8 +265,12 @@ func chatCmd(args []string) error {
 	argv = addArgs(kind, argv, in.args)
 	// The persona also lives where each CLI reads project instructions, for
 	// the CLIs that have no system-prompt flag.
+	persona := chatPersona
+	if o.web {
+		persona += chatWebPersona
+	}
 	for _, f := range []string{"AGENTS.md", "GEMINI.md"} {
-		_ = os.WriteFile(filepath.Join(dir, f), []byte(chatPersona+"\n"), 0o600)
+		_ = os.WriteFile(filepath.Join(dir, f), []byte(persona+"\n"), 0o600)
 	}
 	env := append(os.Environ(), "BRINE_CLI="+*cli, "BRINE_CHAT=1", "NO_COLOR=1",
 		// Brine's tools hold a call open while they wait for a session or
