@@ -4,7 +4,7 @@ import type { ChatMessage, ChatPart } from "../lib/chat";
 
 vi.stubGlobal("window", { addEventListener: () => {}, removeEventListener: () => {}, location: { pathname: "/" } });
 vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }));
-const { BrineReply } = await import("./brine");
+const { BrineReply, UserBubble } = await import("./brine");
 
 const reply = (parts: ChatPart[], chipOn = true, live = true) => {
   const m: ChatMessage = { id: "m1", thread_id: "t1", role: "assistant", parts, created_at: 0 };
@@ -63,5 +63,25 @@ describe("BrineReply", () => {
     );
     expect(html).toContain("tool-card done");
     expect(html).not.toContain("Chip");
+  });
+});
+
+describe("UserBubble", () => {
+  it("shows the tools the message was sent with, then its text", () => {
+    const m: ChatMessage = {
+      id: "u1",
+      thread_id: "t1",
+      role: "user",
+      created_at: 0,
+      parts: [
+        { type: "text", text: "best GPU?" },
+        { type: "mode", name: "web" },
+        { type: "mode", name: "research" },
+        { type: "mode", name: "nonsense" },
+      ],
+    };
+    const html = renderToStaticMarkup(<UserBubble m={m} />);
+    expect(html).toMatch(/tool-chip static[^]*Search the web[^]*Deep research[^]*best GPU\?/);
+    expect(html).not.toContain("nonsense");
   });
 });

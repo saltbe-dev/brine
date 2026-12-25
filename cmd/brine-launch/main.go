@@ -52,7 +52,8 @@ import (
 //	   without memory (session.MemoryLauncherProtocol)
 //	4  start takes BRINE_GUNTER_TOKEN and BRINE_GUNTER_MCP (gunter.go);
 //	   mcp --gunter NAME; app start --name gunter
-const protocol = 4
+//	5  chat --web and --effort (the chat's Tools menu)
+const protocol = 5
 
 const (
 	tmuxConf = "/etc/brine/tmux.conf"

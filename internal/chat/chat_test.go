@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -369,5 +370,52 @@ func TestOldLauncher(t *testing.T) {
 	fm := s.M.(*fakeMachine)
 	if len(fm.forgot) != 1 || fm.forgot[0] != "brine-s-1" {
 		t.Fatalf("forgot %v", fm.forgot)
+	}
+}
+
+// Tools picked in the Tools menu: shown on the message, told to the CLI
+// before the text (the title stays the text), and web search and effort
+// passed to the launcher. Unknown tools are refused.
+func TestSendTools(t *testing.T) {
+	var args []string
+	var stdin string
+	run := func(_ context.Context, _ string, a, _ []string, in io.Reader) (io.ReadCloser, func() (string, error), error) {
+		b, _ := io.ReadAll(in)
+		args, stdin = a, string(b)
+		return io.NopCloser(strings.NewReader(`{"type":"result","subtype":"success","result":"Hi"}` + "\n")), func() (string, error) { return "", nil }, nil
+	}
+	s, _ := newService(t, run)
+	ctx := context.Background()
+	sent, err := s.SendTools(ctx, "", "", "", "best GPU for local models", []string{ToolResearch, ToolWeb, ToolResearch})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sent.Thread.Title != "best GPU for local models" {
+		t.Fatalf("title %q", sent.Thread.Title)
+	}
+	want := []store.ChatPart{{Type: "text", Text: "best GPU for local models"}, {Type: "mode", Name: ToolWeb}, {Type: "mode", Name: ToolResearch}}
+	if !slices.Equal(sent.User.Parts, want) {
+		t.Fatalf("parts %+v", sent.User.Parts)
+	}
+	waitIdle(t, s, sent.Thread.ID)
+	if a := strings.Join(args, " "); !strings.HasSuffix(a, "--web --effort xhigh") {
+		t.Fatalf("args %s", a)
+	}
+	if !strings.Contains(stdin, "- Search the web:") || !strings.Contains(stdin, "- Deep research:") ||
+		!strings.HasSuffix(stdin, "]\n\nbest GPU for local models\n") {
+		t.Fatalf("stdin %q", stdin)
+	}
+	if _, err := s.SendTools(ctx, sent.Thread.ID, "", "", "and cheaper?", []string{ToolThink}); err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, s, sent.Thread.ID)
+	if a := strings.Join(args, " "); !strings.HasSuffix(a, " --effort high") || strings.Contains(a, "--web") {
+		t.Fatalf("args %s", a)
+	}
+	if _, err := s.SendTools(ctx, "", "", "", "x", []string{"rm -rf"}); !errors.Is(err, session.ErrBadRequest) {
+		t.Fatalf("an unknown tool: %v", err)
+	}
+	if got := describe(store.ChatMessage{Role: "user", Parts: want}); !strings.Contains(got, "[picked in the Tools menu: Deep research]") {
+		t.Fatalf("history %q", got)
 	}
 }

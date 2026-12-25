@@ -70,7 +70,8 @@ type turn struct {
 	subs    map[chan store.ChatMessage]struct{}
 	cancel  context.CancelFunc
 	machine string
-	run     string // what the launcher calls it (store.ChatThread.RunID)
+	run     string   // what the launcher calls it (store.ChatThread.RunID)
+	tools   []string // picked in the Tools menu (tools.go)
 	stopped bool
 }
 
@@ -182,7 +183,17 @@ func fileParts(files []string) ([]store.ChatPart, error) {
 // SendModel is Send; a new conversation on the "local" CLI (local AI, beta)
 // also names its model, which must be installed and able to call tools.
 func (s *Service) SendModel(ctx context.Context, threadID, cli, model, text string, files ...string) (Sent, error) {
+	return s.SendTools(ctx, threadID, cli, model, text, nil, files...)
+}
+
+// SendTools is SendModel with the tools the person picked for the message in
+// the chat's Tools menu (tools.go).
+func (s *Service) SendTools(ctx context.Context, threadID, cli, model, text string, tools []string, files ...string) (Sent, error) {
 	text = strings.TrimSpace(text)
+	tools, err := checkTools(tools)
+	if err != nil {
+		return Sent{}, err
+	}
 	parts, err := fileParts(files)
 	if err != nil {
 		return Sent{}, err
@@ -196,12 +207,13 @@ func (s *Service) SendModel(ctx context.Context, threadID, cli, model, text stri
 	if len(text) > 32<<10 {
 		return Sent{}, fmt.Errorf("%w: the message is too long", session.ErrBadRequest)
 	}
+	parts = append(parts, toolParts(tools)...)
 	if threadID != "" {
 		t, err := s.St.ChatThread(ctx, threadID)
 		if err != nil {
 			return Sent{}, err
 		}
-		return s.start(ctx, t, false, parts, text, files)
+		return s.start(ctx, t, false, parts, text, files, tools...)
 	}
 	c, model, err := s.pick(ctx, cli, model)
 	if err != nil {
@@ -212,12 +224,14 @@ func (s *Service) SendModel(ctx context.Context, threadID, cli, model, text stri
 	}
 	now := time.Now().UnixMilli()
 	t := store.ChatThread{ID: newID(), Title: title(text), CLI: c, Model: model, CreatedAt: now, UpdatedAt: now}
-	return s.start(ctx, t, true, parts, text, files)
+	return s.start(ctx, t, true, parts, text, files, tools...)
 }
 
 // start begins a turn in t (created now if isNew): parts are the person's
-// message (none when Brine carries on by itself), text what the CLI is asked.
-func (s *Service) start(ctx context.Context, t store.ChatThread, isNew bool, parts []store.ChatPart, text string, files []string) (Sent, error) {
+// message (none when Brine carries on by itself), text what the CLI is asked,
+// tools what the person picked in the Tools menu.
+func (s *Service) start(ctx context.Context, t store.ChatThread, isNew bool, parts []store.ChatPart, text string, files []string, tools ...string) (Sent, error) {
+	text = withTools(text, tools)
 	s.mu.Lock()
 	if s.turns == nil {
 		s.turns = map[string]*turn{}
@@ -231,7 +245,7 @@ func (s *Service) start(ctx context.Context, t store.ChatThread, isNew bool, par
 		return Sent{}, fmt.Errorf("%w: Brine is answering in %d conversations already; wait for one to finish", session.ErrConflict, MaxRunning)
 	}
 	tctx, cancel := context.WithTimeout(context.Background(), TurnTimeout)
-	tu := &turn{subs: map[chan store.ChatMessage]struct{}{}, cancel: cancel, run: t.RunID()}
+	tu := &turn{subs: map[chan store.ChatMessage]struct{}{}, cancel: cancel, run: t.RunID(), tools: tools}
 	s.turns[t.ID] = tu
 	s.mu.Unlock()
 
@@ -393,7 +407,7 @@ func (s *Service) runTurn(ctx context.Context, t store.ChatThread, tu *turn, tex
 		// Neither is a secret; the proxy token comes on stdin.
 		local = []string{"--llm-url", proxy, "--model", served}
 	}
-	argv := LaunchArgv(t, local, files)
+	argv := LaunchArgv(t, local, files, tu.tools...)
 	bin, args, envv, err := ec.ExecCommand(x.ContainerName, argv)
 	if err != nil {
 		return err
@@ -452,13 +466,14 @@ func (s *Service) runTurn(ctx context.Context, t store.ChatThread, tu *turn, tex
 
 // errOldLauncher is a turn refused by a brine-launch older than this daemon.
 var errOldLauncher = errors.New("Brine's machine runs an older brine-launch than this Brine, which cannot take this message " +
-	"(attached files need a newer one). Send it again: Brine replaces its machine first. If this keeps happening, " +
+	"(attached files and the Tools menu need a newer one). Send it again: Brine replaces its machine first. If this keeps happening, " +
 	"the session image is out of date: update Brine, or rebuild the image from image/Dockerfile (or pull it)")
 
 // LaunchArgv is the call of `brine-launch chat` for one turn of t, in Brine's
 // machine. local are the options of a local conversation; files are the
-// attached files (session.AddFile paths). cmd/brine-launch parses exactly this.
-func LaunchArgv(t store.ChatThread, local, files []string) []string {
+// attached files (session.AddFile paths), tools the Tools menu's picks.
+// cmd/brine-launch parses exactly this.
+func LaunchArgv(t store.ChatThread, local, files []string, tools ...string) []string {
 	argv := []string{"brine-launch", "chat", "--cli", t.CLI, "--thread", t.RunID()}
 	argv = append(argv, local...)
 	if t.CLISession != "" {
@@ -471,7 +486,7 @@ func LaunchArgv(t store.ChatThread, local, files []string) []string {
 	for _, f := range files {
 		argv = append(argv, "--file", f)
 	}
-	return argv
+	return append(argv, toolFlags(tools)...)
 }
 
 func lastLines(s string, n int) string {

@@ -93,12 +93,15 @@ func (s *Server) postChat(w http.ResponseWriter, r *http.Request) {
 		Text  string `json:"text"`
 		// Files are paths POST /api/v1/chat/files answered.
 		Files []string `json:"files"`
+		// Tools are what the person picked in the Tools menu: web, think,
+		// research, session, design.
+		Tools []string `json:"tools"`
 	}
 	if err := decode(r, &req); err != nil {
 		writeErr(w, err)
 		return
 	}
-	sent, err := s.Chat.SendModel(r.Context(), req.Thread, req.CLI, req.Model, req.Text, req.Files...)
+	sent, err := s.Chat.SendTools(r.Context(), req.Thread, req.CLI, req.Model, req.Text, req.Tools, req.Files...)
 	if err != nil {
 		writeErr(w, err)
 		return

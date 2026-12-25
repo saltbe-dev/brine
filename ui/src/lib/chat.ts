@@ -10,7 +10,8 @@ export type ChatCLI = "claude" | "codex" | "gemini" | "antigravity" | "local";
 
 export interface ChatPart {
   /** file: something the person attached; only its name is kept. */
-  type: "text" | "tool" | "file";
+  /** mode: a tool picked in the Tools menu (name). */
+  type: "text" | "tool" | "file" | "mode";
   text?: string;
   id?: string;
   name?: string;
@@ -54,6 +55,9 @@ export interface ChatOverview {
   running: string[];
 }
 
+/** What the person can ask Brine to do with a message (the chat's Tools menu). */
+export type ChatTool = "web" | "think" | "research" | "session" | "design";
+
 async function send<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
     method,
@@ -73,14 +77,15 @@ export const chatApi = {
       "GET",
       `/api/v1/chat/${encodeURIComponent(id)}`,
     ),
-  /** model: the local model of a new "local" conversation. */
-  send: (text: string, thread?: string, cli?: ChatCLI, files: string[] = [], model?: string) =>
+  /** model: the local model of a new "local" conversation; tools: picked in the Tools menu. */
+  send: (text: string, thread?: string, cli?: ChatCLI, files: string[] = [], model?: string, tools: ChatTool[] = []) =>
     send<{ thread: ChatThread; user: ChatMessage; assistant: ChatMessage }>("POST", "/api/v1/chat", {
       text,
       ...(thread ? { thread } : {}),
       ...(cli ? { cli } : {}),
       ...(files.length ? { files } : {}),
       ...(model ? { model } : {}),
+      ...(tools.length ? { tools } : {}),
     }),
   /** Goes on with the last message through another CLI. */
   continue: (id: string, cli: ChatCLI, files: string[] = [], model?: string) =>
