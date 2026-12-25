@@ -35,7 +35,7 @@ describe("Mascot", () => {
   it("moves only while busy, and never with reduced motion", () => {
     motion(false);
     expect(renderToStaticMarkup(<Mascot />)).not.toContain("busy");
-    expect(renderToStaticMarkup(<Mascot busy />)).toContain('class="mascot mascot-chip busy"');
+    expect(renderToStaticMarkup(<Mascot busy />)).toContain('class="mascot mascot-chip busy m-live"');
     motion(true);
     const still = renderToStaticMarkup(<Mascot busy />);
     expect(still).toContain('class="mascot mascot-chip still"');

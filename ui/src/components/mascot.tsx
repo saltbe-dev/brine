@@ -28,12 +28,15 @@ function useReducedMotion(): boolean {
   return still;
 }
 
-function ChipFace() {
-  // A green chip with pins on every side and two eyes, a little tilted
-  // (Saltbe's Chip mascot).
+/**
+ * Chip: a green chip with pins on every side and two eyes. Moving (the "m-live"
+ * class on an ancestor) it tilts from side to side, looks around, its core
+ * glows and sparks blink near it, as in Saltbe's animation.
+ */
+export function ChipFace() {
   const pins = [8.6, 12, 15.4];
   return (
-    <svg viewBox="0 0 24 24" width="100%" height="100%" aria-hidden>
+    <svg viewBox="0 0 24 24" width="100%" height="100%" overflow="visible" aria-hidden>
       <defs>
         <linearGradient id="mascot-chip" x1="0" y1="0" x2="1" y2="1">
           <stop offset="0" stopColor="#8af0b1" />
@@ -44,7 +47,12 @@ function ChipFace() {
           <stop offset="1" stopColor="#38c06c" />
         </linearGradient>
       </defs>
-      <g transform="rotate(-10 12 12)">
+      <g className="cf-sparks" fill="#eafff2">
+        <circle className="cf-spark" cx="1.2" cy="5" r="0.55" />
+        <circle className="cf-spark" cx="22.6" cy="7.5" r="0.45" />
+        <circle className="cf-spark" cx="4" cy="22.4" r="0.5" />
+      </g>
+      <g className="cf-tilt">
         <g fill="#c4f5d6" fillOpacity="0.9">
           {pins.map((p) => (
             <g key={p}>
@@ -57,58 +65,92 @@ function ChipFace() {
         </g>
         <rect x="5.6" y="5.6" width="12.8" height="12.8" rx="3.2" fill="url(#mascot-chip)" />
         <rect x="7.4" y="7.4" width="9.2" height="9.2" rx="2.2" fill="url(#mascot-chip-core)" />
-        <path d="M12.4 10.3v3.2M14.4 10.1v3.2" stroke="#f4fff8" strokeWidth="1.15" strokeLinecap="round" />
+        <rect className="cf-core" x="7.4" y="7.4" width="9.2" height="9.2" rx="2.2" fill="#d9ffe8" fillOpacity="0" />
+        <path
+          className="cf-eyes"
+          d="M11.2 10.3v3.2M13.2 10.3v3.2"
+          stroke="#f4fff8"
+          strokeWidth="1.15"
+          strokeLinecap="round"
+        />
       </g>
     </svg>
   );
 }
 
-function GunterFace() {
-  // A blue penguin with a frown, holding a shield (Saltbe's Gunter mascot).
+/**
+ * Gunter: a blue penguin with a frown, holding a shield. Moving ("m-live" on
+ * an ancestor) it plays Saltbe's loop: the shield sends a ripple, goes away
+ * while the penguin spreads both wings, sways and blinks, comes back with a
+ * flash, and stops a red spark with another ripple.
+ */
+export function GunterFace() {
   return (
-    <svg viewBox="0 0 24 24" width="100%" height="100%" aria-hidden>
+    <svg viewBox="0 0 24 24" width="100%" height="100%" overflow="visible" aria-hidden>
       <defs>
         <linearGradient id="mascot-gunter" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#8fdcfc" />
           <stop offset="1" stopColor="#38bdf8" />
         </linearGradient>
       </defs>
-      <ellipse cx="4.6" cy="13.6" rx="3" ry="1.5" transform="rotate(-18 4.6 13.6)" fill="#56c7f7" />
-      <path
-        d="M6.6 20.6C5.6 20.6 5 19.2 5 16.6v-6C5 6.6 7.6 4 11 4s6 2.6 6 6.6v6c0 2.6-.7 4-2 4z"
-        fill="url(#mascot-gunter)"
-      />
-      <path
-        d="M7.4 15.2c1.6-.9 5.4-.9 7 0v2.9c0 1.5-1.5 2-3.5 2s-3.5-.5-3.5-2z"
-        fill="#ffffff"
-        fillOpacity="0.22"
-        stroke="#ffffff"
-        strokeOpacity="0.45"
-        strokeWidth="0.5"
-      />
-      <path
-        d="M7.8 9.1l2.3.6M14.3 9.1l-2.3.6M9 9.5v1.5M13.1 9.5v1.5"
-        stroke="#ffffff"
-        strokeWidth="0.95"
-        strokeLinecap="round"
-      />
-      <path d="M10.2 11.5h1.7l-.85 1.1z" fill="#f5b82e" />
-      <path
-        d="M17.2 9.6l4.4 1.5v3.4c0 2.9-1.9 4.8-4.4 6-2.5-1.2-4.4-3.1-4.4-6v-3.4z"
-        fill="#e9f8ff"
-        fillOpacity="0.32"
-        stroke="#e9f8ff"
-        strokeWidth="0.9"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M15.6 14.6l1.6 1.4 1.6-1.4"
+      <g className="gf-bird">
+        <g className="gf-wing-l">
+          <ellipse cx="4.6" cy="13.6" rx="3" ry="1.5" transform="rotate(-18 4.6 13.6)" fill="#56c7f7" />
+        </g>
+        <g className="gf-wing-r">
+          <ellipse cx="17.4" cy="13.6" rx="3" ry="1.5" transform="rotate(18 17.4 13.6)" fill="#56c7f7" />
+        </g>
+        <path
+          d="M6.6 20.6C5.6 20.6 5 19.2 5 16.6v-6C5 6.6 7.6 4 11 4s6 2.6 6 6.6v6c0 2.6-.7 4-2 4z"
+          fill="url(#mascot-gunter)"
+        />
+        <path
+          d="M7.4 15.2c1.6-.9 5.4-.9 7 0v2.9c0 1.5-1.5 2-3.5 2s-3.5-.5-3.5-2z"
+          fill="#ffffff"
+          fillOpacity="0.22"
+          stroke="#ffffff"
+          strokeOpacity="0.45"
+          strokeWidth="0.5"
+        />
+        <path
+          className="gf-eyes"
+          d="M7.8 9.1l2.3.6M14.3 9.1l-2.3.6M9 9.5v1.5M13.1 9.5v1.5"
+          stroke="#ffffff"
+          strokeWidth="0.95"
+          strokeLinecap="round"
+        />
+        <path d="M10.2 11.5h1.7l-.85 1.1z" fill="#f5b82e" />
+      </g>
+      <circle
+        className="gf-ring"
+        cx="17.2"
+        cy="15"
+        r="5.2"
         fill="none"
-        stroke="#ffffff"
-        strokeWidth="0.95"
-        strokeLinecap="round"
-        strokeLinejoin="round"
+        stroke="#7dd3fc"
+        strokeWidth="0.6"
+        opacity="0"
       />
+      <circle className="gf-spark" cx="23.4" cy="14.6" r="0.75" fill="#ff6b4a" opacity="0" />
+      <g className="gf-shield">
+        <path
+          className="gf-shield-face"
+          d="M17.2 9.6l4.4 1.5v3.4c0 2.9-1.9 4.8-4.4 6-2.5-1.2-4.4-3.1-4.4-6v-3.4z"
+          fill="#d6f1ff"
+          fillOpacity="0.55"
+          stroke="#f0faff"
+          strokeWidth="0.9"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M15.6 14.6l1.6 1.4 1.6-1.4"
+          fill="none"
+          stroke="#ffffff"
+          strokeWidth="0.95"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </g>
     </svg>
   );
 }
@@ -129,7 +171,7 @@ export function Mascot({
   const still = useReducedMotion();
   return (
     <span
-      className={cn("mascot", `mascot-${who}`, busy && !still && "busy", still && "still", className)}
+      className={cn("mascot", `mascot-${who}`, busy && !still && "busy m-live", still && "still", className)}
       style={{ ["--mascot-size" as string]: `${size}px` }}
       aria-hidden
     >
