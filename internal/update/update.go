@@ -72,6 +72,9 @@ type Service struct {
 	Publish func(typ string, data any)
 	// Restart is called after a successful install. nil: just report.
 	Restart func()
+	// Auto says whether a newer version found by the periodic check is
+	// installed right away (nil: only reported, for "Update now").
+	Auto func(ctx context.Context) bool
 	// API and Download override https://api.github.com and
 	// https://github.com for release installs (tests).
 	API, Download string
@@ -192,8 +195,17 @@ func (s *Service) Run(ctx context.Context, first, every time.Duration) {
 			return
 		case <-t.C:
 		}
-		if _, err := s.Check(ctx); err != nil && s.Log != nil && !errors.Is(err, ErrBusy) {
+		st, err := s.Check(ctx)
+		if err != nil && s.Log != nil && !errors.Is(err, ErrBusy) {
 			s.Log.Info("update check failed", "err", err)
+		}
+		if err == nil && st.Available && s.Auto != nil && s.Auto(ctx) {
+			if s.Log != nil {
+				s.Log.Info("installing the update on its own", "latest", st.Latest)
+			}
+			if err := s.Apply(ctx); err != nil && s.Log != nil && !errors.Is(err, ErrBusy) {
+				s.Log.Warn("update did not start", "err", err)
+			}
 		}
 		t.Reset(every)
 	}

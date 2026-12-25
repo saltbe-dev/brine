@@ -3,6 +3,13 @@
 Brine's notable changes. Versions are tagged when a release is made; until then the next
 version is listed as unreleased.
 
+## 0.13.5 (2026-12-25)
+
+- **Brine updates itself.** The check every 6 hours used to only say a new version was ready;
+  it now installs it and restarts, as Settings → Updates said. Sessions keep running. Turn it
+  off in Settings → Updates ("Install updates on their own") to update by hand. A Brine older
+  than this one still needs one update by hand to get here.
+
 ## 0.13.4 (2026-12-24)
 
 - **Gunter starts again on Podman when Brine runs as root.** Since 0.13.2 its container failed

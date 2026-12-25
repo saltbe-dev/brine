@@ -160,6 +160,7 @@ export interface Settings {
   host_setup: boolean;
   /** View-only devices may open session previews. */
   preview_viewers?: boolean;
+  auto_update?: boolean;
   /** Left out by a daemon without memory. */
   memory?: MemorySettings;
   /** The repository watcher; null when the daemon has none. */
@@ -687,6 +688,7 @@ export const api = {
   setFullAccess: (full_access: boolean) => call<Settings>("PATCH", "/api/v1/settings", { full_access }),
   setHostSetup: (host_setup: boolean) => call<Settings>("PATCH", "/api/v1/settings", { host_setup }),
   setPreviewViewers: (preview_viewers: boolean) => call<Settings>("PATCH", "/api/v1/settings", { preview_viewers }),
+  setAutoUpdate: (auto_update: boolean) => call<Settings>("PATCH", "/api/v1/settings", { auto_update }),
   network: () => call<NetStatus>("GET", "/api/v1/network"),
   setNetwork: (c: NetChange) => call<NetStatus>("PATCH", "/api/v1/network", c),
   tailscaleLogout: () => call<NetStatus>("POST", "/api/v1/network/tailscale/logout"),

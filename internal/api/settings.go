@@ -59,6 +59,7 @@ func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
 		"watch":       s.watchSettings(r.Context()),
 		// View-only devices may open session previews (off by default).
 		"preview_viewers": PreviewViewers(r.Context(), s.M.Store()),
+		"auto_update":     AutoUpdate(r.Context(), s.M.Store()),
 	})
 }
 
@@ -71,6 +72,8 @@ func (s *Server) patchSettings(w http.ResponseWriter, r *http.Request) {
 		Watch      *watch.Patch         `json:"watch"`
 		// PreviewViewers: view-only devices may open session previews.
 		PreviewViewers *bool `json:"preview_viewers"`
+		// AutoUpdate: install a newer Brine on its own (see SettingAutoUpdate).
+		AutoUpdate *bool `json:"auto_update"`
 	}
 	if err := decode(r, &req); err != nil {
 		writeErr(w, err)
@@ -112,6 +115,15 @@ func (s *Server) patchSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if s.Orch != nil {
 			s.Orch.Gate.Audit(r.Context(), store.AuditEntry{Actor: who(r), Action: "set_preview_viewers", Detail: strconv.FormatBool(*v), Outcome: "ok"})
+		}
+	}
+	if v := req.AutoUpdate; v != nil {
+		if err := s.M.Store().SetSetting(r.Context(), SettingAutoUpdate, strconv.FormatBool(*v)); err != nil {
+			writeErr(w, err)
+			return
+		}
+		if s.Orch != nil {
+			s.Orch.Gate.Audit(r.Context(), store.AuditEntry{Actor: who(r), Action: "set_auto_update", Detail: strconv.FormatBool(*v), Outcome: "ok"})
 		}
 	}
 	if req.Memory != nil {

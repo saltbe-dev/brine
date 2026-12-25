@@ -628,7 +628,8 @@ func up(args []string) error {
 		Runtime: info.Backend, LogFile: filepath.Join(data, "update.log"), Log: log,
 		Publish: func(typ string, d any) { hub.Publish(typ, d) },
 		Signed:  githubRepos,
-		Restart: func() { restarting.Store(true); stop() }}
+		Restart: func() { restarting.Store(true); stop() },
+		Auto:    func(ctx context.Context) bool { return api.AutoUpdate(ctx, st) }}
 	apiSrv.Update = updater
 	if gm != nil {
 		gh := gunter.Hooks{

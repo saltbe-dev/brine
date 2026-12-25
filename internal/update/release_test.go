@@ -220,3 +220,34 @@ func TestPrivateReleaseUpdate(t *testing.T) {
 		}
 	}
 }
+
+// The periodic check installs a newer release on its own when Auto says so,
+// and only reports it otherwise.
+func TestRunInstallsOnItsOwn(t *testing.T) {
+	for _, auto := range []bool{true, false} {
+		srv := fakeRelease(t, "0.1.4", false)
+		s, exe := releaseService(t, srv)
+		restarted := make(chan struct{}, 1)
+		s.Restart = func() { restarted <- struct{}{} }
+		s.Auto = func(context.Context) bool { return auto }
+		ctx, cancel := context.WithCancel(context.Background())
+		go s.Run(ctx, time.Millisecond, time.Hour)
+		select {
+		case <-restarted:
+			if !auto {
+				t.Fatal("installed with Auto off")
+			}
+			if b, _ := os.ReadFile(exe); !strings.Contains(string(b), "brine 0.1.4") {
+				t.Fatalf("binary not replaced: %s", b)
+			}
+		case <-time.After(5 * time.Second):
+			if auto {
+				t.Fatal("did not install on its own")
+			}
+			if st := s.State(); !st.Available || st.Running {
+				t.Fatalf("with Auto off, want reported only: %+v", st)
+			}
+		}
+		cancel()
+	}
+}

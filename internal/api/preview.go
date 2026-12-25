@@ -22,6 +22,16 @@ const stateCloudflare = "cloudflare"
 const cloudflareReason = "The preview is not available through Cloudflare Tunnel: the tunnel publishes a single address for Brine, " +
 	"and a site served there would share the origin of Brine itself. Use the local network or Tailscale."
 
+// SettingAutoUpdate: a newer Brine found by the periodic check is installed
+// on its own. On unless turned off ("false").
+const SettingAutoUpdate = "update.auto"
+
+// AutoUpdate reads SettingAutoUpdate.
+func AutoUpdate(ctx context.Context, st *store.Store) bool {
+	v, _, _ := st.Setting(ctx, SettingAutoUpdate)
+	return v != "false"
+}
+
 // PreviewViewers reads SettingPreviewViewers.
 func PreviewViewers(ctx context.Context, st *store.Store) bool {
 	v, _, _ := st.Setting(ctx, SettingPreviewViewers)
