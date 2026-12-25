@@ -29,33 +29,111 @@ function useReducedMotion(): boolean {
 }
 
 function ChipFace() {
+  // A green chip with pins on every side and two eyes, a little tilted
+  // (Saltbe's Chip mascot).
+  const pins = [8.6, 12, 15.4];
   return (
     <svg viewBox="0 0 24 24" width="100%" height="100%" aria-hidden>
       <defs>
-        <linearGradient id="mascot-chip" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#a594fa" />
-          <stop offset="1" stopColor="#7c5cf6" />
+        <linearGradient id="mascot-chip" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#8af0b1" />
+          <stop offset="1" stopColor="#3fcf78" />
+        </linearGradient>
+        <linearGradient id="mascot-chip-core" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#5ee08f" />
+          <stop offset="1" stopColor="#38c06c" />
         </linearGradient>
       </defs>
-      <rect x="2.5" y="6" width="19" height="13" rx="6.5" fill="url(#mascot-chip)" />
-      <rect x="2.5" y="6" width="19" height="13" rx="6.5" fill="none" stroke="#ede9fe" strokeOpacity="0.5" />
-      <path d="M10.3 9.9l-.3 2.4M14 9.9l-.3 2.4" stroke="#f5f3ff" strokeWidth="1.4" strokeLinecap="round" />
+      <g transform="rotate(-10 12 12)">
+        <g fill="#c4f5d6" fillOpacity="0.9">
+          {pins.map((p) => (
+            <g key={p}>
+              <rect x={p - 0.8} y="2.4" width="1.6" height="4.2" rx="0.8" />
+              <rect x={p - 0.8} y="17.4" width="1.6" height="4.2" rx="0.8" />
+              <rect x="2.4" y={p - 0.8} width="4.2" height="1.6" rx="0.8" />
+              <rect x="17.4" y={p - 0.8} width="4.2" height="1.6" rx="0.8" />
+            </g>
+          ))}
+        </g>
+        <rect x="5.6" y="5.6" width="12.8" height="12.8" rx="3.2" fill="url(#mascot-chip)" />
+        <rect x="7.4" y="7.4" width="9.2" height="9.2" rx="2.2" fill="url(#mascot-chip-core)" />
+        <path d="M12.4 10.3v3.2M14.4 10.1v3.2" stroke="#f4fff8" strokeWidth="1.15" strokeLinecap="round" />
+      </g>
     </svg>
   );
 }
 
-/** Chip's mascot (a purple pill) in its dark circle with a soft glow; busy makes it move. */
-export function Mascot({ size = 22, busy = false, className }: { size?: number; busy?: boolean; className?: string }) {
+function GunterFace() {
+  // A blue penguin with a frown, holding a shield (Saltbe's Gunter mascot).
+  return (
+    <svg viewBox="0 0 24 24" width="100%" height="100%" aria-hidden>
+      <defs>
+        <linearGradient id="mascot-gunter" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#8fdcfc" />
+          <stop offset="1" stopColor="#38bdf8" />
+        </linearGradient>
+      </defs>
+      <ellipse cx="4.6" cy="13.6" rx="3" ry="1.5" transform="rotate(-18 4.6 13.6)" fill="#56c7f7" />
+      <path
+        d="M6.6 20.6C5.6 20.6 5 19.2 5 16.6v-6C5 6.6 7.6 4 11 4s6 2.6 6 6.6v6c0 2.6-.7 4-2 4z"
+        fill="url(#mascot-gunter)"
+      />
+      <path
+        d="M7.4 15.2c1.6-.9 5.4-.9 7 0v2.9c0 1.5-1.5 2-3.5 2s-3.5-.5-3.5-2z"
+        fill="#ffffff"
+        fillOpacity="0.22"
+        stroke="#ffffff"
+        strokeOpacity="0.45"
+        strokeWidth="0.5"
+      />
+      <path
+        d="M7.8 9.1l2.3.6M14.3 9.1l-2.3.6M9 9.5v1.5M13.1 9.5v1.5"
+        stroke="#ffffff"
+        strokeWidth="0.95"
+        strokeLinecap="round"
+      />
+      <path d="M10.2 11.5h1.7l-.85 1.1z" fill="#f5b82e" />
+      <path
+        d="M17.2 9.6l4.4 1.5v3.4c0 2.9-1.9 4.8-4.4 6-2.5-1.2-4.4-3.1-4.4-6v-3.4z"
+        fill="#e9f8ff"
+        fillOpacity="0.32"
+        stroke="#e9f8ff"
+        strokeWidth="0.9"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M15.6 14.6l1.6 1.4 1.6-1.4"
+        fill="none"
+        stroke="#ffffff"
+        strokeWidth="0.95"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+/** Chip's mascot (a green chip) in its dark circle with a soft glow; busy makes it move. */
+export function Mascot({
+  size = 22,
+  busy = false,
+  className,
+  who = "chip",
+}: {
+  size?: number;
+  busy?: boolean;
+  className?: string;
+  /** Whose mascot: Chip's chip (default) or Gunter's penguin. */
+  who?: "chip" | "gunter";
+}) {
   const still = useReducedMotion();
   return (
     <span
-      className={cn("mascot", "mascot-chip", busy && !still && "busy", still && "still", className)}
+      className={cn("mascot", `mascot-${who}`, busy && !still && "busy", still && "still", className)}
       style={{ ["--mascot-size" as string]: `${size}px` }}
       aria-hidden
     >
-      <span className="mascot-body">
-        <ChipFace />
-      </span>
+      <span className="mascot-body">{who === "gunter" ? <GunterFace /> : <ChipFace />}</span>
     </span>
   );
 }

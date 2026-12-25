@@ -5,23 +5,59 @@ import { gunter, type GunterStatus } from "../lib/gunter";
 import { formatBytes } from "../lib/sessions";
 import { Icon, type IconName } from "./icons";
 
-/** Gunter's mark in color, on its own tile: a faceted shield. */
+/** Gunter's mark in color, on its own tile: its penguin with a shield. */
 export function GunterLogo({ className }: { className?: string }) {
   const id = useId();
   return (
     <svg viewBox="0 0 512 512" className={className} role="img" aria-label="Gunter">
       <defs>
         <radialGradient id={id} cx="35%" cy="28%" r="85%">
-          <stop offset="0" stopColor="#0f3a3a" />
-          <stop offset="1" stopColor="#04100f" />
+          <stop offset="0" stopColor="#0d2f45" />
+          <stop offset="1" stopColor="#030b12" />
         </radialGradient>
+        <linearGradient id={`${id}-b`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#8fdcfc" />
+          <stop offset="1" stopColor="#38bdf8" />
+        </linearGradient>
       </defs>
       <rect width="512" height="512" rx="112.64" fill={`url(#${id})`} />
-      <g stroke="#04201e" strokeWidth="8.8" strokeLinejoin="round">
-        <polygon points="256,104 384,150 256,214 128,150" fill="#d5fff5" />
-        <polygon points="128,150 256,214 256,412 150,326 128,262" fill="#2dd4bf" />
-        <polygon points="384,150 384,262 362,326 256,412 256,214" fill="#0f8f86" />
-        <polygon points="256,214 308,240 256,318 204,240" fill="#f3fffc" />
+      <g transform="translate(64 64) scale(16)">
+        <ellipse cx="4.6" cy="13.6" rx="3" ry="1.5" transform="rotate(-18 4.6 13.6)" fill="#56c7f7" />
+        <path
+          d="M6.6 20.6C5.6 20.6 5 19.2 5 16.6v-6C5 6.6 7.6 4 11 4s6 2.6 6 6.6v6c0 2.6-.7 4-2 4z"
+          fill={`url(#${id}-b)`}
+        />
+        <path
+          d="M7.4 15.2c1.6-.9 5.4-.9 7 0v2.9c0 1.5-1.5 2-3.5 2s-3.5-.5-3.5-2z"
+          fill="#ffffff"
+          fillOpacity="0.22"
+          stroke="#ffffff"
+          strokeOpacity="0.45"
+          strokeWidth="0.5"
+        />
+        <path
+          d="M7.8 9.1l2.3.6M14.3 9.1l-2.3.6M9 9.5v1.5M13.1 9.5v1.5"
+          stroke="#ffffff"
+          strokeWidth="0.95"
+          strokeLinecap="round"
+        />
+        <path d="M10.2 11.5h1.7l-.85 1.1z" fill="#f5b82e" />
+        <path
+          d="M17.2 9.6l4.4 1.5v3.4c0 2.9-1.9 4.8-4.4 6-2.5-1.2-4.4-3.1-4.4-6v-3.4z"
+          fill="#e9f8ff"
+          fillOpacity="0.32"
+          stroke="#e9f8ff"
+          strokeWidth="0.9"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M15.6 14.6l1.6 1.4 1.6-1.4"
+          fill="none"
+          stroke="#ffffff"
+          strokeWidth="0.95"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
       </g>
     </svg>
   );
