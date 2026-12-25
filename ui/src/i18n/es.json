@@ -1749,5 +1749,10 @@
   "This Brine is neither a release build nor installed from source (no checkout in {0}). To switch to release updates, run: {1}": "Este Brine no es una versión publicada ni se instaló desde el código fuente (no hay checkout en {0}). Para pasar a las actualizaciones de versiones publicadas, ejecuta: {1}",
   "{0} is not Brine's source.": "{0} no es el código fuente de Brine.",
   "This brine ({0}) does not run from a bin folder, so the installer would not replace it.": "Este brine ({0}) no se ejecuta desde una carpeta bin, así que el instalador no lo reemplazaría.",
-  "This is Brine's own memory: free, and kept on this computer. With Chip on (Settings → Saltbe account), sessions use Chip instead.": "Esta es la memoria propia de Brine: gratuita y guardada en este equipo. Con Chip activado (Configuración → Cuenta de Saltbe), las sesiones usan Chip."
+  "This is Brine's own memory: free, and kept on this computer. With Chip on (Settings → Saltbe account), sessions use Chip instead.": "Esta es la memoria propia de Brine: gratuita y guardada en este equipo. Con Chip activado (Configuración → Cuenta de Saltbe), las sesiones usan Chip.",
+  "Brine {0} is ready and installs on its own at the next check, or now.": "Brine {0} está listo y se instala solo en la próxima comprobación, o ahora.",
+  "A new version is ready on {0} and installs on its own at the next check, or now.": "Hay una nueva versión lista en {0} que se instala sola en la próxima comprobación, o ahora.",
+  "Install updates on their own": "Instalar las actualizaciones solo",
+  "When the check finds a newer Brine, it installs it and restarts. Sessions keep running.": "Cuando la comprobación encuentra un Brine más nuevo, lo instala y se reinicia. Las sesiones siguen funcionando.",
+  "Brine only tells you about a newer version; install it here or with brine update.": "Brine solo te avisa de una versión más nueva; instálala aquí o con brine update."
 }

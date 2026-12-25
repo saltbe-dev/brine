@@ -1715,6 +1715,13 @@ function ThemeTab() {
 function UpdatesTab({ onError }: { onError: (m: string) => void }) {
   const u = useUpdate();
   const [busy, setBusy] = useState(false);
+  const [auto, setAuto] = useState<boolean | null>(null);
+  useEffect(() => {
+    void api
+      .settings()
+      .then((s) => setAuto(s.auto_update !== false))
+      .catch(() => setAuto(null));
+  }, []);
   const logRef = useRef<HTMLPreElement>(null);
   useEffect(() => {
     const el = logRef.current;
@@ -1754,6 +1761,12 @@ function UpdatesTab({ onError }: { onError: (m: string) => void }) {
               "Checking…"
             ) : u.check_error ? (
               <span className="text-[var(--wait)]">Could not check: {u.check_error}</span>
+            ) : u.available && auto ? (
+              u.mode === "release" ? (
+                <>Brine {u.latest} is ready and installs on its own at the next check, or now.</>
+              ) : (
+                <>A new version is ready on {u.branch || "main"} and installs on its own at the next check, or now.</>
+              )
             ) : u.available ? (
               u.mode === "release" ? (
                 <>Brine {u.latest} is ready.</>
@@ -1792,6 +1805,29 @@ function UpdatesTab({ onError }: { onError: (m: string) => void }) {
             </div>
           ) : null}
         </Row>
+        {u.supported && auto !== null ? (
+          <Row
+            icon="refresh"
+            title="Install updates on their own"
+            sub={
+              auto
+                ? "When the check finds a newer Brine, it installs it and restarts. Sessions keep running."
+                : "Brine only tells you about a newer version; install it here or with brine update."
+            }
+            right={
+              <Switch
+                on={auto}
+                label="Install updates on their own"
+                onChange={(v) =>
+                  void api
+                    .setAutoUpdate(v)
+                    .then((s) => setAuto(s.auto_update !== false))
+                    .catch((e: Error) => onError(e.message))
+                }
+              />
+            }
+          />
+        ) : null}
       </section>
 
       {u.running || u.error || u.restarting ? (
