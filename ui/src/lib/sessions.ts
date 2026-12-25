@@ -193,6 +193,15 @@ export function withStats(sessions: SessionMap, measured: readonly Session[]): S
   return next;
 }
 
+/**
+ * The person's sessions: not the ones of Brine's own workspace (its machine,
+ * where Ask Brine runs, lives in Ask Brine's Shell tab, and is never stopped
+ * or deleted from a list).
+ */
+export function userSessions(sessions: SessionMap | readonly Session[]): Session[] {
+  return [...sessions.values()].filter((s) => s.project !== AGENT_PROJECT);
+}
+
 /** Newest first. */
 export function sortSessions(sessions: SessionMap | readonly Session[]): Session[] {
   return [...sessions.values()].sort(

@@ -285,7 +285,7 @@ func (m *Manager) reserve(ctx context.Context, req CreateRequest) (store.Session
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	n, err := m.st.CountActive(ctx)
+	n, err := m.st.CountActive(ctx, AgentProject)
 	if err != nil {
 		return x, p, err
 	}
@@ -586,6 +586,16 @@ func (m *Manager) waitReady(ctx context.Context, x store.Session, timeout time.D
 // Screen returns the session's rendered screen plus recent scrollback as
 // plain text (the same view the orchestrator's read_output will use).
 func (m *Manager) Screen(ctx context.Context, idOrName string) (string, error) {
+	return m.Output(ctx, idOrName, 200)
+}
+
+// MaxOutputLines bounds the scrollback Output returns.
+const MaxOutputLines = 20000
+
+// Output is Screen with up to lines of scrollback (the terminal's search
+// through everything the CLI printed).
+func (m *Manager) Output(ctx context.Context, idOrName string, lines int) (string, error) {
+	lines = max(1, min(lines, MaxOutputLines))
 	x, err := m.st.Session(ctx, idOrName)
 	if err != nil {
 		return "", err
@@ -593,7 +603,7 @@ func (m *Manager) Screen(ctx context.Context, idOrName string) (string, error) {
 	if x.Status != store.StatusRunning {
 		return "", fmt.Errorf("%w: session is %s", ErrConflict, x.Status)
 	}
-	r, err := m.be.Exec(ctx, x.ContainerName, []string{"brine-launch", "capture", "--lines", "200"}, env.ExecOpts{Timeout: 15 * time.Second})
+	r, err := m.be.Exec(ctx, x.ContainerName, []string{"brine-launch", "capture", "--lines", strconv.Itoa(lines)}, env.ExecOpts{Timeout: 15 * time.Second})
 	if err != nil {
 		return "", err
 	}
@@ -730,6 +740,9 @@ func (m *Manager) Do(ctx context.Context, idOrName string, a Action) (store.Sess
 	if err != nil {
 		return x, err
 	}
+	if (a == Pause || a == Stop) && m.isMachine(ctx, x) {
+		return x, ErrMachine
+	}
 	var next string
 	switch a {
 	case Pause:
@@ -757,7 +770,7 @@ func (m *Manager) Do(ctx context.Context, idOrName string, a Action) (store.Sess
 			return x, fmt.Errorf("%w: session is %s", ErrConflict, x.Status)
 		}
 		m.mu.Lock()
-		n, cerr := m.st.CountActive(ctx)
+		n, cerr := m.st.CountActive(ctx, AgentProject)
 		m.mu.Unlock()
 		if cerr != nil {
 			return x, cerr
@@ -815,6 +828,9 @@ func (m *Manager) Delete(ctx context.Context, idOrName string, mode DeleteMode) 
 	if x.Status == store.StatusCreating {
 		return fmt.Errorf("%w: session is still being created", ErrConflict)
 	}
+	if x.Status != store.StatusTrashed && m.isMachine(ctx, x) {
+		return ErrMachine
+	}
 	if x.Status == store.StatusTrashed && mode == DeleteTrash {
 		return fmt.Errorf("%w: session is already in the trash", ErrConflict)
 	}
@@ -860,7 +876,7 @@ func (m *Manager) Restore(ctx context.Context, idOrName string) (store.Session, 
 		return x, fmt.Errorf("%w: the workspace is gone: %v", ErrConflict, err)
 	}
 	m.mu.Lock()
-	n, err := m.st.CountActive(ctx)
+	n, err := m.st.CountActive(ctx, AgentProject)
 	if err == nil && n >= m.cfg.MaxActive {
 		err = fmt.Errorf("%w: %d active sessions (max %d)", ErrLimit, n, m.cfg.MaxActive)
 	}

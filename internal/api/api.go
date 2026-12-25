@@ -371,7 +371,9 @@ func (s *Server) getSession(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) screen(w http.ResponseWriter, r *http.Request) {
-	text, err := s.M.Screen(r.Context(), r.PathValue("id"))
+	// ?lines=N: more scrollback, for the terminal's search (at most
+	// session.MaxOutputLines).
+	text, err := s.M.Output(r.Context(), r.PathValue("id"), intParam(r, "lines", 200))
 	if err != nil {
 		writeErr(w, err)
 		return

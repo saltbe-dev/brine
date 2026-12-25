@@ -42,7 +42,7 @@ func (ms ManagerSessions) Session(ctx context.Context, id string) (store.Session
 
 // Slots reports the active sessions and the cap.
 func (ms ManagerSessions) Slots(ctx context.Context) (int, int, error) {
-	n, err := ms.M.Store().CountActive(ctx)
+	n, err := ms.M.Store().CountActive(ctx, session.AgentProject)
 	return n, ms.M.MaxActive(), err
 }
 

@@ -18,6 +18,7 @@ import {
   phaseOf,
   plural,
   sortSessions,
+  userSessions,
   type Changes,
   type Folder,
   type Phase,
@@ -111,7 +112,7 @@ export function SessionsPage({ route, view, onError }: { route: Route; view: Vie
   }, [canCreate]);
 
   const inView = useMemo(() => {
-    const all = attentionFirst(sortSessions(sessions));
+    const all = attentionFirst(sortSessions(userSessions(sessions)));
     let scoped: Session[];
     switch (view.kind) {
       case "live":

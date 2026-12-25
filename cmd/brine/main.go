@@ -108,7 +108,7 @@ Projects:
 
 Sessions:
   brine session new --project P --cli claude|codex|gemini|antigravity|shell [--name N] [--ref REF] [--wait]
-  brine session ls [--stats]
+  brine session ls [--stats] [--all]
   brine session screen NAME
   brine session pause|resume|stop|start NAME
   brine session rm NAME [--purge | --keep-workspace]   (default: to the trash)
@@ -1041,6 +1041,7 @@ func sessionCmd(args []string) error {
 	case "ls":
 		fs := flag.NewFlagSet("session ls", flag.ExitOnError)
 		stats := fs.Bool("stats", false, "include CPU and memory")
+		all := fs.Bool("all", false, "include Brine's own machine (where Ask Brine runs)")
 		fs.Parse(args[1:])
 		q := ""
 		if *stats {
@@ -1053,6 +1054,9 @@ func sessionCmd(args []string) error {
 		tw := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
 		fmt.Fprintln(tw, "NAME\tPROJECT\tCLI\tSTATUS\tCONTAINER\tCPU\tMEM\tBRANCH")
 		for _, v := range vs {
+			if v.Project == session.AgentProject && !*all {
+				continue
+			}
 			cpu, mem := "-", "-"
 			if v.Stats != nil {
 				cpu = fmt.Sprintf("%.1f%%", v.Stats.CPUPercent)

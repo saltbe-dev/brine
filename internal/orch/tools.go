@@ -535,7 +535,7 @@ func (o *Orchestrator) hostInfo(ctx context.Context, _ Caller, _ json.RawMessage
 	if syscall.Statfs(o.DataDir, &fs) == nil {
 		info["disk_free_gb"] = float64(fs.Bavail) * float64(fs.Bsize) / 1e9
 	}
-	if vs, err := o.M.List(ctx, false); err == nil {
+	if vs, err := o.visible(ctx, false); err == nil {
 		n := 0
 		for _, v := range vs {
 			if v.Status == store.StatusRunning || v.Status == store.StatusPaused {

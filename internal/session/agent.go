@@ -48,6 +48,11 @@ func (m *Manager) IsAgent(ctx context.Context, x store.Session) bool {
 	return err == nil && p.Name == AgentProject
 }
 
+// ErrMachine refuses to pause, stop or delete Brine's machine: Ask Brine runs
+// in it, and Brine starts it again whenever the chat needs it anyway.
+var ErrMachine = fmt.Errorf("%w: this is Brine's own machine, where Ask Brine runs: it is not paused, stopped or deleted. "+
+	"Its shell is in Ask Brine's Shell tab", ErrConflict)
+
 // isMachine reports whether x is Brine's machine (see MachineName).
 func (m *Manager) isMachine(ctx context.Context, x store.Session) bool {
 	return x.CLI == "shell" && x.Name == MachineName && m.IsAgent(ctx, x)

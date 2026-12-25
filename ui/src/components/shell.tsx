@@ -7,6 +7,7 @@ import { filesPath, navigate, viewPath, type Route, type View } from "../lib/rou
 import {
   AGENT_PROJECT,
   userProjects,
+  userSessions,
   chipOf,
   CLI_LABEL,
   folderOf,
@@ -172,7 +173,7 @@ export function Sidebar({
     navigate(path);
     onNavigate?.();
   };
-  const list = [...sessions.values()];
+  const list = userSessions(sessions);
   const live = list.filter((s) => s.status === "running").length;
   const count = (id: string) => {
     if (!id) return list.filter((s) => !folderOf(s, projects)).length;

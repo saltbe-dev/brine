@@ -43,8 +43,12 @@ func TestBrineMachineFollowsAgentSettings(t *testing.T) {
 		t.Fatalf("machine not recreated: %+v", sp)
 	}
 
-	// A stopped machine comes back as a fresh container too.
-	if _, err := m2.Do(ctx, y.ID, Stop); err != nil {
+	// A machine stopped behind Brine's back (a reboot) comes back as a
+	// fresh container too.
+	if err := fb.Stop(ctx, y.ContainerName); err != nil {
+		t.Fatal(err)
+	}
+	if err := m2.st.SetStatus(ctx, y.ID, store.StatusStopped, ""); err != nil {
 		t.Fatal(err)
 	}
 	z, err := m2.BrineMachine(ctx)
@@ -193,5 +197,36 @@ func TestBrineMachineHeals(t *testing.T) {
 		if b, _ := os.ReadFile(mine); string(b) != "work" {
 			t.Fatalf("%s: the work is gone", name)
 		}
+	}
+}
+
+// Brine's machine is not one of the person's sessions: it does not count
+// against the cap, and it is not paused, stopped or deleted.
+func TestBrineMachineIsKept(t *testing.T) {
+	ctx := context.Background()
+	m, _, _ := setup(t, 8)
+	m.SetAgent(AgentConfig{MCPURL: "http://10.0.2.2:7434/mcp", Token: func(string) string { return "t" }})
+	x, err := m.BrineMachine(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := m.st.CountActive(ctx, AgentProject); err != nil || n != 0 {
+		t.Fatalf("the machine counts as an active session: %d %v", n, err)
+	}
+	if n, _ := m.st.CountActive(ctx, ""); n != 1 {
+		t.Fatalf("all projects: %d", n)
+	}
+	for _, a := range []Action{Pause, Stop} {
+		if _, err := m.Do(ctx, x.ID, a); !errors.Is(err, ErrMachine) || !errors.Is(err, ErrConflict) {
+			t.Errorf("%s: %v", a, err)
+		}
+	}
+	for _, mode := range []DeleteMode{DeleteTrash, DeleteKeep, DeletePurge} {
+		if err := m.Delete(ctx, x.ID, mode); !errors.Is(err, ErrMachine) {
+			t.Errorf("delete %s: %v", mode, err)
+		}
+	}
+	if y, err := m.Get(ctx, x.ID); err != nil || y.Status != store.StatusRunning {
+		t.Fatalf("after: %+v %v", y, err)
 	}
 }

@@ -3,6 +3,16 @@
 Brine's notable changes. Versions are tagged when a release is made; until then the next
 version is listed as unreleased.
 
+## 0.13.7 (unreleased)
+
+- **A fuller terminal.** Find in it (⌘F, or Ctrl+Shift+F) with every match lit, or search everything a
+  session printed, not only the screen. Bigger and smaller text (⌘+, ⌘−, ⌘0, or A−/A+ below it) without
+  reconnecting. A command palette (⌘⇧P, or Commands): find, copy everything, clear, interrupt, a new tab,
+  common git commands, and commands you save. The GPU draws it (WebGL) when the browser can.
+- **Brine's own machine is no longer a session of yours.** The "brine" card (Shell · brine-agent) left the
+  session lists, the counts and `brine session ls` (`--all` shows it), stops counting against the cap on
+  active sessions, and cannot be paused, stopped or deleted. Its shell stays in Ask Brine's Shell tab.
+
 ## 0.13.6 (2026-12-25)
 
 - **Ask Brine has a Tools menu.** Beside the attach button: Search the web (the chat's CLI gets

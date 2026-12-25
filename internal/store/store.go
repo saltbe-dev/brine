@@ -437,10 +437,13 @@ func (s *Store) Session(ctx context.Context, idOrName string) (Session, error) {
 	return x, err
 }
 
-// CountActive counts sessions that hold a running or paused container.
-func (s *Store) CountActive(ctx context.Context) (int, error) {
+// CountActive counts sessions that hold a running or paused container, but
+// not those of the project named except (Brine's own machine is not one of
+// the person's sessions; "" counts every project).
+func (s *Store) CountActive(ctx context.Context, except string) (int, error) {
 	var n int
 	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sessions WHERE status IN ('creating','running','paused')
-		AND id NOT IN (SELECT session_id FROM tasks WHERE status='review')`).Scan(&n)
+		AND id NOT IN (SELECT session_id FROM tasks WHERE status='review')
+		AND project_id NOT IN (SELECT id FROM projects WHERE name = ?)`, except).Scan(&n)
 	return n, err
 }

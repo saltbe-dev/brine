@@ -21,6 +21,8 @@ export interface Prefs {
   mutes: string[];
   /** The CLI new tasks use (the last one picked on this device). */
   taskCli: CLI;
+  /** Commands saved in the terminal's command palette. */
+  termCommands: string[];
 }
 
 const KEY = "brine.prefs";
@@ -35,8 +37,18 @@ const DEFAULTS: Prefs = {
   push: false,
   mutes: [],
   taskCli: "claude",
+  termCommands: [],
 };
 const listeners = new Set<() => void>();
+
+/** The terminal's text sizes, in px. */
+export const TERM_FONT_MIN = 9;
+export const TERM_FONT_MAX = 24;
+
+/** A terminal text size within the allowed range. */
+export function clampFont(n: number): number {
+  return Math.round(Math.min(TERM_FONT_MAX, Math.max(TERM_FONT_MIN, n)));
+}
 
 export const THEME_IDS: readonly Theme[] = ["graphite", "navy", "light", "oled"];
 
@@ -55,6 +67,10 @@ export function parsePrefs(raw: string | null): Prefs {
   if (!THEME_IDS.includes(p.theme)) p.theme = DEFAULTS.theme;
   if (!isLanguage(p.language)) p.language = DEFAULTS.language;
   if (!TASK_CLIS.includes(p.taskCli)) p.taskCli = DEFAULTS.taskCli;
+  if (!Array.isArray(p.termCommands)) p.termCommands = [];
+  p.termCommands = p.termCommands.filter((c): c is string => typeof c === "string" && c.trim() !== "").slice(0, 50);
+  if (typeof p.termFontSize !== "number" || !Number.isFinite(p.termFontSize)) p.termFontSize = DEFAULTS.termFontSize;
+  p.termFontSize = clampFont(p.termFontSize);
   return p;
 }
 
