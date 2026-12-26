@@ -3,7 +3,7 @@
 Brine's notable changes. Versions are tagged when a release is made; until then the next
 version is listed as unreleased.
 
-## 0.13.7 (unreleased)
+## 0.13.7 (2026-12-25)
 
 - **A fuller terminal.** Find in it (⌘F, or Ctrl+Shift+F) with every match lit, or search everything a
   session printed, not only the screen. Bigger and smaller text (⌘+, ⌘−, ⌘0, or A−/A+ below it) without
