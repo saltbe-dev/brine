@@ -205,7 +205,7 @@ func TestHostSocket(t *testing.T) {
 
 func TestIsChatMachine(t *testing.T) {
 	ctx := context.Background()
-	m, _, _ := setup(t, 8)
+	m, fb, _ := setup(t, 8)
 	m.SetLocal(LocalConfig{URL: "http://host.docker.internal:7434/llm", Token: func(string) string { return "t" },
 		Prepare: func(_ context.Context, model string) (string, error) { return model, nil }})
 	m.SetAgent(AgentConfig{MCPURL: "http://host.docker.internal:7434/mcp", Token: func(id string) string { return "a-" + id }})
@@ -221,7 +221,11 @@ func TestIsChatMachine(t *testing.T) {
 	if err == nil && m.IsChatMachine(ctx, y.ID) {
 		t.Fatal("a project's shell named brine counts as the machine")
 	}
-	if _, err := m.Do(ctx, x.ID, Stop); err != nil {
+	// Stopped behind Brine's back (Brine itself does not stop it).
+	if err := fb.Stop(ctx, x.ContainerName); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.st.SetStatus(ctx, x.ID, store.StatusStopped, ""); err != nil {
 		t.Fatal(err)
 	}
 	if m.IsChatMachine(ctx, x.ID) {

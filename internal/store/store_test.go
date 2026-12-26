@@ -34,7 +34,7 @@ func TestStoreRoundTrip(t *testing.T) {
 	if err != nil || got.Status != StatusRunning || got.Branch != "brine/api-1" {
 		t.Fatalf("got %+v, %v", got, err)
 	}
-	if n, _ := s.CountActive(ctx); n != 1 {
+	if n, _ := s.CountActive(ctx, ""); n != 1 {
 		t.Fatalf("active = %d", n)
 	}
 	// a deleted session frees its name

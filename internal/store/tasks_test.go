@@ -202,7 +202,7 @@ func TestReviewFreesSlot(t *testing.T) {
 		if _, err := s.UpdateTask(ctx, x.ID, c.status, TaskChange{SessionID: Str("s-9")}); err != nil {
 			t.Fatal(err)
 		}
-		if n, err := s.CountActive(ctx); err != nil || n != c.want {
+		if n, err := s.CountActive(ctx, ""); err != nil || n != c.want {
 			t.Fatalf("%s: %d active, %v; want %d", c.status, n, err, c.want)
 		}
 	}

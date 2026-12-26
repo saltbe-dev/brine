@@ -101,7 +101,7 @@ func TestTrashAndSettings(t *testing.T) {
 	if x.Status != StatusTrashed || x.TrashedAt == nil {
 		t.Fatalf("%+v", x)
 	}
-	if n, _ := s.CountActive(ctx); n != 0 {
+	if n, _ := s.CountActive(ctx, ""); n != 0 {
 		t.Fatalf("trashed session counted as active: %d", n)
 	}
 	if err := s.ClearTrashed(ctx, x.ID, StatusRunning); err != nil {

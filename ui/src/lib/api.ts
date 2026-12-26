@@ -720,6 +720,9 @@ export const api = {
   digest: () => call<Digest>("GET", "/api/v1/agent/digest"),
   /** Puts a session's files back to before an automatic answer. */
   undo: (entry: number) => call<AuditEntry>("POST", `/api/v1/audit/${entry}/undo`, undefined, 3 * 60_000),
+  /** The CLI's screen with up to lines of scrollback, as plain text (the terminal's search). */
+  output: (s: string, lines = 20000) =>
+    call<{ text: string }>("GET", `/api/v1/sessions/${id(s)}/screen?lines=${lines}`, undefined, 20_000),
   takeOver: (s: string, on: boolean) =>
     call<{ taken_over: boolean }>("POST", `/api/v1/sessions/${id(s)}/takeover`, { on }),
   publish: (s: string, to?: string) =>

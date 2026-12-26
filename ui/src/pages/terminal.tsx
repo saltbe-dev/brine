@@ -1,5 +1,7 @@
 import { cn } from "../brand";
 import { FitAddon } from "@xterm/addon-fit";
+import { SearchAddon } from "@xterm/addon-search";
+import { WebglAddon } from "@xterm/addon-webgl";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal } from "@xterm/xterm";
@@ -13,7 +15,9 @@ import { mainNews, type Sent } from "../lib/workfiles";
 import { withCtrl } from "../lib/keys";
 import { useReadOnly } from "../lib/me";
 import { setMuted } from "../lib/notify";
-import { usePrefs } from "../lib/prefs";
+import { setPrefs, usePrefs } from "../lib/prefs";
+import { savedWith, termKey, zoomed, type PaletteEntry, type TermKey } from "../lib/term-tools";
+import { FindBar, OutputSearch, TermPalette } from "../components/term-tools";
 import { navigate } from "../lib/router";
 import {
   AGENT_PROJECT,
@@ -23,6 +27,7 @@ import {
   chipOf,
   phaseOf,
   sortSessions,
+  userSessions,
   type Session,
   type SessionMap,
   plural,
@@ -95,7 +100,7 @@ function useAhead(s: Session | undefined): number {
 }
 
 function railOrder(sessions: SessionMap): Session[] {
-  const all = attentionFirst(sortSessions(sessions));
+  const all = attentionFirst(sortSessions(userSessions(sessions)));
   return [...all.filter((s) => s.status === "running"), ...all.filter((s) => s.status !== "running")];
 }
 
@@ -242,7 +247,7 @@ export function TerminalPage({ name, onError }: { name: string; onError: (m: str
               />
             </div>
           ) : null}
-          {session?.status === "running" && !readOnly ? (
+          {session?.status === "running" && !readOnly && !agentSession ? (
             <>
               <button
                 type="button"
@@ -283,6 +288,7 @@ export function TerminalPage({ name, onError }: { name: string; onError: (m: str
             key={`${session.id}/${shellTabs.active}`}
             session={session}
             shell={shellTabs.active === MAIN_TAB ? undefined : shellTabs.active}
+            onNewTab={shellTabs.shells.length < shellTabs.max && !shellTabs.busy ? shellTabs.open : undefined}
             onState={setTerm}
             onStep={step}
             onError={onError}
@@ -562,7 +568,7 @@ function ShellTabs({ session, tabs }: { session: Session; tabs: ShellTabsState }
 function Rail() {
   const { sessions } = useFeed();
   const docked = useDock().open;
-  const live = [...sessions.values()].filter((s) => s.status === "running").length;
+  const live = userSessions(sessions).filter((s) => s.status === "running").length;
   const b = (icon: IconName, label: string, path: string, badge?: number) => (
     <button type="button" className="rail-btn" title={label} aria-label={label} onClick={() => navigate(path)}>
       <Icon name={icon} size={18} />
@@ -702,6 +708,7 @@ function TerminalView({
   onState,
   onStep,
   onError,
+  onNewTab,
 }: {
   session: Session;
   /** An extra shell's id; the CLI's own terminal when absent. */
@@ -709,9 +716,29 @@ function TerminalView({
   onState: (s: TermState) => void;
   onStep: (dir: Step) => void;
   onError: (m: string) => void;
+  /** Opens another terminal tab (the command palette offers it). */
+  onNewTab?: () => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
-  const { termFontSize } = usePrefs();
+  const { termFontSize, termCommands } = usePrefs();
+  const fontOf = (n: number) => (window.innerWidth < 500 ? Math.min(n, 12) : n);
+  // Read when the terminal is made; later sizes are applied to it live.
+  const fontRef = useRef(termFontSize);
+  fontRef.current = termFontSize;
+  const termRef = useRef<Terminal | null>(null);
+  const fitRef = useRef<FitAddon | null>(null);
+  const searchRef = useRef<SearchAddon | null>(null);
+  const [finding, setFinding] = useState(false);
+  const [results, setResults] = useState<{ index: number; count: number } | null>(null);
+  const [palette, setPalette] = useState(false);
+  // Searching everything printed: the text typed so far.
+  const [all, setAll] = useState<string | null>(null);
+  const tool = (k: TermKey) => {
+    if (k === "find") setFinding(true);
+    else if (k === "palette") setPalette(true);
+    else setPrefs({ termFontSize: zoomed(fontRef.current, k) });
+  };
+  const toolRef = useRef(tool);
   const readOnly = useReadOnly();
   const [conn, setConn] = useState<Conn>("connecting");
   const [ctrl, setCtrl] = useState(false);
@@ -721,6 +748,7 @@ function TerminalView({
   useEffect(() => {
     stepRef.current = onStep;
     stateRef.current = onState;
+    toolRef.current = tool;
   });
   const io = useRef<{ send: (d: string) => void; paste: (d: string) => void; focus: () => void }>({
     send: () => {},
@@ -762,7 +790,7 @@ function TerminalView({
     const term = new Terminal({
       allowProposedApi: true,
       fontFamily: '"JetBrains Mono Variable", ui-monospace, Menlo, monospace',
-      fontSize: window.innerWidth < 500 ? Math.min(termFontSize, 12) : termFontSize,
+      fontSize: fontOf(fontRef.current),
       lineHeight: 1.15,
       scrollback: 10_000,
       macOptionIsMeta: true,
@@ -775,10 +803,34 @@ function TerminalView({
     term.loadAddon(fit);
     term.loadAddon(new Unicode11Addon());
     term.loadAddon(new WebLinksAddon());
+    const search = new SearchAddon();
+    term.loadAddon(search);
+    const found = search.onDidChangeResults((r) => setResults({ index: r.resultIndex, count: r.resultCount }));
     term.unicode.activeVersion = "11";
     term.open(el);
+    // The GPU draws the terminal: much faster with a lot of output. Without
+    // WebGL (or when the browser takes it back) the default renderer stays.
+    try {
+      const gl = new WebglAddon();
+      gl.onContextLoss(() => gl.dispose());
+      term.loadAddon(gl);
+    } catch {
+      /* no WebGL */
+    }
+    termRef.current = term;
+    fitRef.current = fit;
+    searchRef.current = search;
     // Alt+Up / Alt+Down switch sessions instead of reaching the CLI.
     term.attachCustomKeyEventHandler((e) => {
+      // The terminal's own tools: find, text size, the command palette.
+      const k = termKey(e, mac);
+      if (k) {
+        if (e.type === "keydown") {
+          e.preventDefault();
+          toolRef.current(k);
+        }
+        return false;
+      }
       if (
         e.type === "keydown" &&
         e.altKey &&
@@ -965,10 +1017,91 @@ function TerminalView({
       for (const t of ["dragover", "dragleave", "drop"] as const) el.removeEventListener(t, onDrag);
       for (const t of ["pointerdown", "pointerup", "keydown"] as const) el.removeEventListener(t, onTouch, true);
       osc.dispose();
+      found.dispose();
       ws?.close(1000);
+      termRef.current = fitRef.current = searchRef.current = null;
       term.dispose();
     };
-  }, [session.id, shell, termFontSize, readOnly]);
+  }, [session.id, shell, readOnly]);
+
+  // A new text size reaches the terminal as it is: no new connection.
+  useEffect(() => {
+    const term = termRef.current;
+    if (!term || term.options.fontSize === fontOf(termFontSize)) return;
+    term.options.fontSize = fontOf(termFontSize);
+    try {
+      fitRef.current?.fit();
+    } catch {
+      /* hidden */
+    }
+  }, [termFontSize]);
+
+  const find = (query: string, back: boolean, caseSensitive: boolean) => {
+    const opts = {
+      caseSensitive,
+      decorations: {
+        matchBackground: "#6b5414",
+        matchOverviewRuler: "#f5b82e",
+        activeMatchBackground: "#f5b82e",
+        activeMatchColorOverviewRuler: "#ffffff",
+      },
+    };
+    const s = searchRef.current;
+    if (!s) return;
+    const hit = back ? s.findPrevious(query, opts) : s.findNext(query, opts);
+    if (!hit) setResults({ index: -1, count: 0 });
+  };
+  const closeFind = () => {
+    setFinding(false);
+    setResults(null);
+    searchRef.current?.clearDecorations();
+    io.current.focus();
+  };
+  // Everything printed: tmux keeps the CLI's scrollback; an extra shell has
+  // only what the terminal holds.
+  const allOutput = async () => (shell ? screenText() : (await api.output(session.id)).text.replace(/\s+$/, ""));
+  const screenText = () => {
+    const b = termRef.current?.buffer.active;
+    if (!b) return "";
+    const lines: string[] = [];
+    for (let i = 0; i < b.length; i++) lines.push(b.getLine(i)?.translateToString(true) ?? "");
+    return lines.join("\n").replace(/\s+$/, "");
+  };
+  const actions: PaletteEntry[] = [
+    { id: "find", label: "Find in the terminal", hint: mac ? "⌘F" : "Ctrl+Shift+F" },
+    { id: "all", label: "Search everything printed" },
+    { id: "bigger", label: "Bigger text", hint: mac ? "⌘+" : "Ctrl++" },
+    { id: "smaller", label: "Smaller text", hint: mac ? "⌘−" : "Ctrl+−" },
+    { id: "reset", label: "Default text size", hint: mac ? "⌘0" : "Ctrl+0" },
+    { id: "copy", label: "Copy everything in the terminal" },
+    { id: "clear", label: "Clear the scrollback" },
+    { id: "bottom", label: "Scroll to the bottom" },
+    ...(readOnly
+      ? []
+      : [
+          { id: "interrupt", label: "Interrupt (Ctrl+C)" },
+          { id: "paste", label: "Paste" },
+          { id: "attach", label: "Attach a file" },
+          ...(onNewTab ? [{ id: "tab", label: "New terminal tab" }] : []),
+        ]),
+  ];
+  const act = (id: string) => {
+    const term = termRef.current;
+    if (id === "find" || id === "bigger" || id === "smaller" || id === "reset") tool(id);
+    else if (id === "all") setAll("");
+    else if (id === "copy")
+      void allOutput()
+        .then(copyText)
+        .then((ok) => (ok ? setCopied(true) : onError("Could not copy.")))
+        .catch((e: Error) => onError(e.message));
+    else if (id === "clear") term?.clear();
+    else if (id === "bottom") term?.scrollToBottom();
+    else if (id === "interrupt") io.current.send("\x03");
+    else if (id === "paste") paste();
+    else if (id === "attach") pick();
+    else if (id === "tab") onNewTab?.();
+    if (id !== "find" && id !== "all" && id !== "paste" && id !== "attach") io.current.focus();
+  };
 
   const paste = () => {
     void readClipboard().then((c) => {
@@ -987,6 +1120,43 @@ function TerminalView({
     <>
       <div className="relative min-h-0 flex-1 bg-[var(--term-bg)]">
         <div ref={host} className="xterm-host absolute inset-0" />
+        {finding ? (
+          <FindBar
+            onFind={find}
+            onClose={closeFind}
+            results={results}
+            onAll={(q) => {
+              closeFind();
+              setAll(q);
+            }}
+          />
+        ) : null}
+        {all !== null ? (
+          <OutputSearch
+            load={allOutput}
+            initial={all}
+            onCopy={(line) => void copyText(line).then((ok) => ok && setCopied(true))}
+            onClose={() => {
+              setAll(null);
+              io.current.focus();
+            }}
+          />
+        ) : null}
+        {palette ? (
+          <TermPalette
+            actions={actions}
+            saved={termCommands}
+            canType={!readOnly}
+            onRun={(cmd) => io.current.send(cmd + "\r")}
+            onAction={act}
+            onSave={(cmd) => setPrefs({ termCommands: savedWith(termCommands, cmd) })}
+            onRemove={(cmd) => setPrefs({ termCommands: savedWith(termCommands, cmd, true) })}
+            onClose={() => {
+              setPalette(false);
+              io.current.focus();
+            }}
+          />
+        ) : null}
         {conn !== "live" ? (
           <div
             className={cn(
@@ -1028,9 +1198,50 @@ function TerminalView({
           >
             <Icon name="upload" size={13} /> Attach
           </button>
-          <span className="trunc ml-1 text-[11px] text-[var(--t4)]">
+          <span className="trunc ml-1 flex-1 text-[11px] text-[var(--t4)]">
             Select to copy · paste or drop text, screenshots and files
           </span>
+          <button
+            type="button"
+            className="btn ghost sm"
+            title={`Find (${mac ? "⌘F" : "Ctrl+Shift+F"})`}
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={() => setFinding(true)}
+          >
+            <Icon name="search" size={13} /> Find
+          </button>
+          <span className="term-zoom" role="group" aria-label="Text size">
+            <button
+              type="button"
+              className="btn ghost sm"
+              aria-label="Smaller text"
+              title={`Smaller text (${mac ? "⌘−" : "Ctrl+−"})`}
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={() => tool("smaller")}
+            >
+              A−
+            </button>
+            <span className="n">{termFontSize}</span>
+            <button
+              type="button"
+              className="btn ghost sm"
+              aria-label="Bigger text"
+              title={`Bigger text (${mac ? "⌘+" : "Ctrl++"})`}
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={() => tool("bigger")}
+            >
+              A+
+            </button>
+          </span>
+          <button
+            type="button"
+            className="btn ghost sm"
+            title={`Commands (${mac ? "⌘⇧P" : "Ctrl+Shift+P"})`}
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={() => setPalette(true)}
+          >
+            <Icon name="term" size={13} /> Commands
+          </button>
         </div>
       )}
       <div className={cn("pb-safe bg-[var(--panel)]", !touch && "md:hidden", readOnly && "hidden")}>
