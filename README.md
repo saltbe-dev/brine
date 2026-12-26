@@ -38,6 +38,18 @@ Full freedom inside the box; nothing leaves without you. The wall is a hardened 
 not a virtual machine: [SECURITY.md](SECURITY.md) says what counts as getting through it,
 and how to report it.
 
+## Who it is for
+
+If you want one big shared box where your agents have `sudo` and every tool, for fast
+day-to-day work on your own projects, there are tools built for exactly that, and they will
+feel quicker. Brine is for when what is at stake is the code, or the secrets, of someone who
+counts on you:
+
+- **Client and company code**, which must not leak or change without a review.
+- **Repositories you did not write**: opening a project does not run its code on your machine.
+- **Agents working on their own** (Autopilot), where you only review what comes back.
+- **Teams that need a record**: approvals, an audit log of everything, an MCP firewall.
+
 ## What it does
 
 - **Parallel agents, sealed apart.** Every session gets its own container and its own copy
