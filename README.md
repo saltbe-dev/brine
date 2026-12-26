@@ -16,7 +16,7 @@ subscriptions.
 An agent does its best work with wide permissions: it installs packages, runs scripts,
 edits anything. On your own computer that also means it can read your SSH keys and `.env`
 files, wander into your other projects, or be tricked by a malicious repository or tool into
-doing all of that for someone else. Most tools that run agents make it easier to run *more*
+doing all of that for someone else. Most tools that run agents make it easier to run _more_
 of them; Brine makes it safe to let them loose.
 
 - **A sealed box per agent.** Its own container and its own copy of the project. Read-only
