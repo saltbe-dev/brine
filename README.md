@@ -1,12 +1,42 @@
 # Brine
 
-**Run Claude Code, Codex, Gemini CLI and Antigravity side by side, each sealed in its own
-container, and keep an eye on them from your phone.** Self-hosted and open source: it uses
-your own CLI subscriptions, and your code never leaves your machine.
+**Let AI coding agents work with full freedom, without handing them your computer.**
+Brine runs Claude Code, Codex, Gemini CLI and Antigravity side by side, and you can steer
+them from your phone. But it is not just a remote control for agents: it is an **isolation
+layer**. Each agent works sealed in its own box, and nothing reaches your machine, your
+secrets or your repository without you. Self-hosted and open source, with your own CLI
+subscriptions.
 
 <p align="center">
-  <img src="docs/design/sessions.png" alt="Brine's sessions page: several coding agents running in parallel" width="880">
+  <img src="docs/brine-isolation.gif" alt="Three AI coding agents work in sealed boxes; one tries to read your SSH key and is stopped; finished work comes back as a reviewed pull request" width="880">
 </p>
+
+## Why isolation
+
+An agent does its best work with wide permissions: it installs packages, runs scripts,
+edits anything. On your own computer that also means it can read your SSH keys and `.env`
+files, wander into your other projects, or be tricked by a malicious repository or tool into
+doing all of that for someone else. Most tools that run agents make it easier to run *more*
+of them; Brine makes it safe to let them loose.
+
+- **A sealed box per agent.** Its own container and its own copy of the project. Read-only
+  system, no Linux capabilities, no root, limits on CPU, memory and processes. It cannot see
+  the rest of your disk, the other agents, or Brine's control socket.
+- **Your secrets stay out.** Sign-ins and API keys live in an encrypted vault and never
+  appear in a container's settings, logs or arguments. Terminal output is scrubbed of
+  secrets before it is stored or shown.
+- **Your repository stays untouched.** The agent works on a copy. Its work comes back only
+  as a branch you review, with checkpoints and one-tap undo, and it is scanned for secrets
+  before it becomes a pull request.
+- **A hostile repository can't reach your machine.** Brine's own git ignores a repository's
+  hooks and fsmonitor, so opening a project does not run its code on your computer.
+- **Risky moves wait for you.** Approvals for dangerous actions, an MCP firewall
+  ([Gunter](https://github.com/saltbe-dev/gunter)) on every tool call, and an audit log of
+  everything.
+
+Full freedom inside the box; nothing leaves without you. The wall is a hardened container,
+not a virtual machine: [SECURITY.md](SECURITY.md) says what counts as getting through it,
+and how to report it.
 
 ## What it does
 
