@@ -7,6 +7,12 @@ layer**. Each agent works sealed in its own box, and nothing reaches your machin
 secrets or your repository without you. Self-hosted and open source, with your own CLI
 subscriptions.
 
+> [!NOTE]
+> **This is a study repository, and everything in it is still in testing.** Nothing here will
+> be sold: it exists to try out ideas and contribute them to
+> [SwarmBox](https://github.com/feroult/swarmbox). Expect bugs, and expect things to change
+> between versions.
+
 <p align="center">
   <img src="docs/brine-isolation.gif" alt="Three AI coding agents work in sealed boxes; one tries to read your SSH key and is stopped; finished work comes back as a reviewed pull request" width="880">
 </p>
@@ -53,6 +59,11 @@ feel quicker. Brine is for when what is at stake is sensitive:
 - **Agents working on their own** (Autopilot), where you only review what comes back.
 
 ## Why it exists
+
+The idea came from [SwarmBox](https://github.com/feroult/swarmbox), an open source box for
+running many coding agents together. Starting from it, I thought of a new structure: instead
+of one box that the agents share, a sealed one for each agent, with a review before anything
+comes out.
 
 > Brine was built out of need. Day to day, I use Claude directly and a broader tool for quick
 > work on my own projects. But when it is time to commit to main, or to touch anything
